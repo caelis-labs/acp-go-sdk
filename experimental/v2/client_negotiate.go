@@ -34,11 +34,14 @@ func (c *ClientSideConnection) negotiate(ctx context.Context, params InitializeR
 		if err != nil {
 			return err
 		}
+		if version > params.ProtocolVersion {
+			return fmt.Errorf("acp: initialize selected protocol version %d above offer %d", version, params.ProtocolVersion)
+		}
 		if previous := c.ProtocolVersion(); previous != 0 && previous != version {
 			return fmt.Errorf("acp: initialize changed the negotiated version from %d to %d", previous, version)
 		}
 		switch {
-		case version == ProtocolVersionNumber && version <= params.ProtocolVersion:
+		case version == ProtocolVersionNumber:
 			if batched {
 				return fmt.Errorf("acp: v2 initialize result arrived in a batch")
 			}
@@ -52,6 +55,10 @@ func (c *ClientSideConnection) negotiate(ctx context.Context, params InitializeR
 			response.V2 = &result
 			c.conn.SetNegotiatedEnvelopePolicy(true, IsValidRequestID)
 		case version == 1 && allowStable:
+			var result acp.InitializeResponse
+			if err := json.Unmarshal(raw, &result); err != nil {
+				return err
+			}
 			response.V1 = raw
 		default:
 			return fmt.Errorf("acp: unsupported negotiated protocol version %d", version)

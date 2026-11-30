@@ -192,17 +192,12 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 	if err := validateRequestID(ctx); err != nil {
 		return nil, err
 	}
-	if method != AgentMethodInitialize {
-		if selected, pending := a.route(ctx); selected == 0 || pending {
-			return nil, acp.NewInvalidRequest(map[string]any{"error": "initialize must succeed before other methods"})
-		}
-	}
 	switch method {
 	case AgentMethodInitialize:
 		if err := requireInboundKind(ctx, acp.InboundRequest, method); err != nil {
 			return nil, err
 		}
-		return a.initialize(ctx, params)
+		return a.initialize(ctx)
 	case AgentMethodSessionNew:
 		if err := requireInboundKind(ctx, acp.InboundRequest, method); err != nil {
 			return nil, err

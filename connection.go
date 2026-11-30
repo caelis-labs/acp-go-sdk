@@ -186,6 +186,7 @@ type cancelRequestParams struct {
 }
 
 type queuedNotification struct {
+	ctx      context.Context
 	seq      uint64
 	delivery *responseDelivery
 	msg      anyMessage
@@ -337,7 +338,7 @@ type Connection struct {
 	logger       atomic.Pointer[slog.Logger]
 	envelopes    atomic.Pointer[envelopePolicy]
 	preface      *transportPreface
-	admitInbound func(context.Context, string, InboundKind) *RequestError
+	admitInbound func(context.Context, string, json.RawMessage, InboundKind) (context.Context, *RequestError)
 
 	mu       sync.Mutex
 	pending  map[string]*pendingResponse
@@ -407,11 +408,13 @@ func (c *Connection) SetNegotiatedEnvelopePolicy(rejectBatch bool, requestID fun
 	c.envelopes.Store(&envelopePolicy{rejectBatch: rejectBatch, requestID: requestID})
 }
 
-// SetInboundAdmission installs a reader-side admission check. The check may
-// await connection-local state using the connection context, and must never
-// depend on another inbound frame.
-// Configure it before Start. A rejected notification is ignored.
-func (c *Connection) SetInboundAdmission(admit func(context.Context, string, InboundKind) *RequestError) {
+// SetInboundAdmission installs a reader-side check before dispatch. On success,
+// return ctx or a context derived from it for the handler. The check may await
+// connection-local state and must never depend on another inbound frame.
+// Request admission can register OnResponseWrite; a request rejected before
+// dispatch reports an unsuccessful write to that callback. Configure before
+// Start. Rejected notifications are ignored. Treat params as read-only.
+func (c *Connection) SetInboundAdmission(admit func(context.Context, string, json.RawMessage, InboundKind) (context.Context, *RequestError)) {
 	c.admitInbound = admit
 }
 
@@ -599,9 +602,6 @@ func (c *Connection) dispatchMessage(msg anyMessage, write responseWriter, batch
 	case msg.Method != "" && msg.ID != nil:
 		c.enqueueRequest(msg, write)
 	case msg.Method != "":
-		if c.admitInbound != nil && c.admitInbound(c.ctx, msg.Method, InboundNotification) != nil {
-			return true
-		}
 		if !c.enqueueNotification(msg) {
 			c.shutdown(ErrNotificationQueueFull)
 			return false
@@ -637,41 +637,70 @@ func (c *Connection) enqueueRequest(msg anyMessage, write responseWriter) {
 		return
 	}
 
+	reqCtx, cancel := context.WithCancelCause(c.ctx)
+	afterResponse := &afterResponseState{}
+	if write != nil {
+		afterResponse.reserve = c.reserveBatchCallback
+	}
+	ctx := context.WithValue(reqCtx, afterResponseContextKey{}, afterResponse)
+	inflight := false
+	reject := func(err *RequestError) {
+		if inflight {
+			c.removeInflight(idKey)
+		}
+		cancel(err)
+		callback, wire := afterResponse.seal()
+		if write != nil && callback != nil {
+			<-c.batchCallbackSlots
+		}
+		if wire.after != nil {
+			wire.after(false)
+		}
+		_ = c.writeResponse(c.ctx, write, anyMessage{ID: msg.ID, Error: err})
+	}
 	if c.admitInbound != nil {
-		if err := c.admitInbound(c.ctx, msg.Method, InboundRequest); err != nil {
-			_ = c.writeResponse(c.ctx, write, anyMessage{ID: msg.ID, Error: err})
+		if msg.Result != nil || msg.hasError {
+			reject(NewInvalidRequest(nil))
+			return
+		}
+		var err *RequestError
+		ctx, err = c.admitInbound(ctx, msg.Method, msg.Params, InboundRequest)
+		if err != nil {
+			reject(err)
 			return
 		}
 	}
-
-	reqCtx, cancel := context.WithCancelCause(c.ctx)
 	c.mu.Lock()
 	if _, duplicate := c.inflight[idKey]; duplicate {
 		c.mu.Unlock()
-		cancel(nil)
-		_ = c.writeResponse(c.ctx, write, anyMessage{ID: msg.ID, Error: NewInvalidRequest(map[string]any{"error": "duplicate request id"})})
+		reject(NewInvalidRequest(map[string]any{"error": "duplicate request id"}))
 		return
 	}
 	c.inflight[idKey] = cancel
 	c.mu.Unlock()
+	inflight = true
 
-	req := queuedRequest{msg: msg, idKey: idKey, ctx: reqCtx, cancel: cancel, reply: write}
+	req := queuedRequest{msg: msg, idKey: idKey, ctx: ctx, cancel: cancel, reply: write}
 	select {
 	case c.requestQueue <- req:
 	case <-c.Done():
-		c.removeInflight(idKey)
-		cancel(context.Cause(c.ctx))
-		_ = c.writeResponse(c.ctx, write, anyMessage{ID: msg.ID, Error: toReqErr(c.connectionCause())})
+		reject(toReqErr(c.connectionCause()))
 	default:
-		c.removeInflight(idKey)
-		cancel(ErrRequestQueueFull)
-		_ = c.writeResponse(c.ctx, write, anyMessage{ID: msg.ID, Error: NewServerOverloaded(map[string]any{"error": ErrRequestQueueFull.Error()})})
+		reject(NewServerOverloaded(map[string]any{"error": ErrRequestQueueFull.Error()}))
 	}
 }
 
 func (c *Connection) enqueueNotification(msg anyMessage) bool {
 	if c.opts.AcceptNotification != nil && !c.opts.AcceptNotification(msg.Method) {
 		return true
+	}
+	ctx := c.ctx
+	if c.admitInbound != nil {
+		var err *RequestError
+		ctx, err = c.admitInbound(ctx, msg.Method, msg.Params, InboundNotification)
+		if err != nil {
+			return true
+		}
 	}
 	delivery := c.responseDeliveryBarrier()
 	c.notifyMu.Lock()
@@ -681,7 +710,7 @@ func (c *Connection) enqueueNotification(msg anyMessage) bool {
 		return false
 	}
 	seq := c.lastEnqueuedNotificationSeq + 1
-	queued := queuedNotification{seq: seq, delivery: delivery, msg: msg}
+	queued := queuedNotification{ctx: ctx, seq: seq, delivery: delivery, msg: msg}
 	select {
 	case c.notificationQueue <- queued:
 		c.notificationBytes += bytes
@@ -740,7 +769,7 @@ func (c *Connection) processNotification(queued queuedNotification) {
 	default:
 	}
 	frame := &notificationFrame{seq: queued.seq, active: true}
-	handlerCtx, cancel := context.WithCancel(context.WithValue(c.ctx, notificationSequenceContextKey{}, frame))
+	handlerCtx, cancel := context.WithCancel(context.WithValue(queued.ctx, notificationSequenceContextKey{}, frame))
 	c.handleInbound(handlerCtx, &queued.msg, nil, nil)
 	frame.mu.Lock()
 	frame.active = false
@@ -954,31 +983,16 @@ func (c *Connection) handleCancelRequest(msg *anyMessage) {
 
 func (c *Connection) handleInbound(ctx context.Context, req *anyMessage, responseCommitted func(), write responseWriter) {
 	response := anyMessage{ID: req.ID}
-	if c.handler == nil {
-		if req.ID != nil {
-			response.Error = NewMethodNotFound(req.Method)
-			if write != nil {
-				_ = write(c.ctx, response, responseCompletion{finish: responseCommitted})
-			} else {
-				if err := c.writeResponse(c.ctx, nil, response); err == nil && responseCommitted != nil {
-					responseCommitted()
-				}
-			}
-		}
+	if c.handler == nil && req.ID == nil {
 		return
 	}
-	ctx = withInboundInfo(ctx, req)
-
-	var afterResponse *afterResponseState
-	if req.ID != nil {
-		afterResponse = &afterResponseState{}
-		if write != nil {
-			afterResponse.reserve = c.reserveBatchCallback
-		}
-		ctx = context.WithValue(ctx, afterResponseContextKey{}, afterResponse)
+	var result any
+	var reqErr *RequestError
+	if c.handler == nil {
+		reqErr = NewMethodNotFound(req.Method)
+	} else {
+		result, reqErr = c.handler(withInboundInfo(ctx, req), req.Method, req.Params)
 	}
-
-	result, reqErr := c.handler(ctx, req.Method, req.Params)
 	if req.ID == nil {
 		if reqErr != nil && (reqErr.Code != -32601 || !strings.HasPrefix(req.Method, "_")) {
 			c.loggerOrDefault().Warn("notification handler failed", "method", req.Method, "err", reqErr)
@@ -986,6 +1000,7 @@ func (c *Connection) handleInbound(ctx context.Context, req *anyMessage, respons
 		return
 	}
 
+	afterResponse := ctx.Value(afterResponseContextKey{}).(*afterResponseState)
 	callback, wire := afterResponse.seal()
 	responseSucceeded := false
 	if reqErr != nil {

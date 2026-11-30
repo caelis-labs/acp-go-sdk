@@ -450,8 +450,9 @@ func Serve(version int, profile, updatesPath string) error {
 		return result, nil
 	}
 	var route acp.MethodHandler = handler
+	var router *v2.ProtocolRouter
 	if version == 2 {
-		router := &v2.ProtocolRouter{V2: handler}
+		router = &v2.ProtocolRouter{V2: handler}
 		route = router.Handle
 	}
 	opts := acp.ConnectionOptions{RejectBatch: version == 2}
@@ -461,6 +462,9 @@ func Serve(version int, profile, updatesPath string) error {
 	conn, err = acp.NewUnstartedConnection(route, os.Stdout, os.Stdin, opts)
 	if err != nil {
 		return err
+	}
+	if router != nil {
+		conn.SetInboundAdmission(router.Admit)
 	}
 	conn.Start()
 	defer func() { _ = conn.Close() }()

@@ -289,7 +289,12 @@ func TestAlpha10InitializeNegotiationAndRepeat(t *testing.T) {
 					}
 					return InitializeResponse{ProtocolVersion: 2, Info: req.Info}, nil
 				}}
-				c := acp.NewConnection(router.Handle, a, a)
+				c, err := acp.NewUnstartedConnection(router.Handle, a, a, protocolConnectionOptions(acp.ConnectionOptions{}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.SetInboundAdmission(router.Admit)
+				c.Start()
 				closeAgent = func() { _ = c.Close() }
 			} else {
 				c, err := NewAgentSideConnection(&alpha9Agent{}, a, a)

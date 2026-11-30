@@ -133,11 +133,11 @@ func TestAgentCommitsOnlyAfterInitializeWrite(t *testing.T) {
 			defer func() { _ = conn.Close() }()
 			peer.conn = conn
 			admissions := make(chan struct{}, 2)
-			conn.SetInboundAdmission(func(ctx context.Context, method string, kind acp.InboundKind) *acp.RequestError {
+			conn.SetInboundAdmission(func(ctx context.Context, method string, params json.RawMessage, kind acp.InboundKind) (context.Context, *acp.RequestError) {
 				if method == AgentMethodSessionNew {
 					admissions <- struct{}{}
 				}
-				return peer.admit(ctx, method, kind)
+				return peer.admit(ctx, method, params, kind)
 			})
 			conn.Start()
 			sendLine(t, client, v2InitializeLine)
@@ -171,7 +171,7 @@ func TestAgentCommitsOnlyAfterInitializeWrite(t *testing.T) {
 				if err := conn.Wait(ctx); !errors.Is(err, failure) {
 					t.Fatalf("wait: %v", err)
 				}
-				if selected, _ := peer.route(ctx); selected != 0 || app.sessions.Load() != 0 {
+				if selected := peer.selectedVersion(); selected != 0 || app.sessions.Load() != 0 {
 					t.Fatalf("failed write selected %d, sessions %d", selected, app.sessions.Load())
 				}
 				return

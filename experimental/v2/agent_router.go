@@ -95,7 +95,7 @@ func NegotiateAgentStdio(ctx context.Context, stable acp.Agent, experimental Age
 	handle = func(ctx context.Context, method string, params json.RawMessage) (result any, reqErr *acp.RequestError) {
 		// After the first published initialize the stable handler owns all
 		// request behavior, including repeated initialize.
-		if version, _ := init.route(ctx); method != AgentMethodInitialize || version != 0 {
+		if method != AgentMethodInitialize || init.selectedVersion() != 0 {
 			return peer.Handle(ctx, method, params)
 		}
 		finish, err := init.beginResponse(ctx, 1)
@@ -105,7 +105,7 @@ func NegotiateAgentStdio(ctx context.Context, stable acp.Agent, experimental Age
 		defer func() { finish(reqErr) }()
 		return peer.Handle(ctx, method, params)
 	}
-	conn.SetInboundAdmission(init.admit)
+	conn.SetInboundAdmission(init.admitStable)
 	conn.Start()
 	return NegotiatedAgentConnection{V1: peer}, nil
 }
