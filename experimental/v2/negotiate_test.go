@@ -62,8 +62,8 @@ func TestRouterDoesNotRouteBeforeInitializationSucceeds(t *testing.T) {
 		t.Fatal(calls.Load())
 	}
 	r.V2 = func(context.Context, string, json.RawMessage) (any, *acp.RequestError) { return nil, nil }
-	if _, err := r.Handle(context.Background(), "initialize", json.RawMessage(`{"protocolVersion":2}`)); err == nil {
-		t.Fatal("accepted initialize after failed handshake")
+	if _, err := r.Handle(context.Background(), "initialize", json.RawMessage(`{"protocolVersion":2}`)); err != nil {
+		t.Fatalf("failed handshake prevented a corrected initialize: %v", err)
 	}
 }
 

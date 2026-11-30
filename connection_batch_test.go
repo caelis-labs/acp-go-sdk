@@ -35,7 +35,8 @@ func TestConnectionAcceptsJSONRPCBatchAndRepliesAsArray(t *testing.T) {
 	if _, err := io.WriteString(peerSide, batch); err != nil {
 		t.Fatal(err)
 	}
-	line, err := bufio.NewReader(peerSide).ReadBytes('\n')
+	reader := bufio.NewReader(peerSide)
+	line, err := reader.ReadBytes('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +49,24 @@ func TestConnectionAcceptsJSONRPCBatchAndRepliesAsArray(t *testing.T) {
 	}
 	if len(replies) != 2 || string(replies[0].ID) != "1" || string(replies[1].ID) != "2" {
 		t.Fatalf("replies = %#v", replies)
+	}
+	connection.SetNegotiatedEnvelopePolicy(true, nil)
+	if _, err := io.WriteString(peerSide, batch); err != nil {
+		t.Fatal(err)
+	}
+	line, err = reader.ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rejected struct {
+		ID    json.RawMessage `json:"id"`
+		Error *RequestError   `json:"error"`
+	}
+	if err := json.Unmarshal(line, &rejected); err != nil {
+		t.Fatal(err)
+	}
+	if string(rejected.ID) != "null" || rejected.Error == nil || rejected.Error.Code != -32600 {
+		t.Fatalf("negotiated rejection = %s", line)
 	}
 }
 

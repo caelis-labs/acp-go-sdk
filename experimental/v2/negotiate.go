@@ -33,9 +33,10 @@ func SelectProtocolVersion(requested ProtocolVersion) (ProtocolVersion, error) {
 // ProtocolRouter pins v1 or v2 on the first initialize request and then
 // forwards later methods to that implementation. It is experimental and does
 // not mix v1 and v2 types in the stable root package. When using this router
-// with a raw acp.Connection, set ConnectionOptions.RejectBatch and
-// AcceptRequestID: IsValidRequestID to reject invalid envelopes before
-// dispatch. V2 does not support JSON-RPC batching or fractional request IDs.
+// with a raw acp.Connection, install Admit with Connection.SetInboundAdmission
+// before starting the connection so initialization follows wire order. Set
+// ConnectionOptions.RejectBatch and AcceptRequestID: IsValidRequestID to reject
+// v2 batches and invalid request IDs.
 type ProtocolRouter struct {
 	V1 acp.MethodHandler
 	V2 acp.MethodHandler
@@ -43,36 +44,103 @@ type ProtocolRouter struct {
 	initialization
 }
 
-// Handle implements acp.MethodHandler.
-func (r *ProtocolRouter) Handle(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+type routedInitializeKey struct{}
+type routedVersionKey struct{}
+
+type routedInitialize struct {
+	version ProtocolVersion
+	handler acp.MethodHandler
+	params  json.RawMessage
+}
+
+// Admit reserves initialization or closes the repeat window in reader order.
+// Install it on the same connection that invokes Handle.
+func (r *ProtocolRouter) Admit(ctx context.Context, method string, params json.RawMessage, kind acp.InboundKind) (context.Context, *acp.RequestError) {
+	if err := r.awaitResponse(ctx); err != nil {
+		return ctx, toRequestError(err)
+	}
 	if method != AgentMethodInitialize {
-		selected, pending := r.route(ctx)
-		if pending {
-			return nil, acp.NewInvalidRequest(nil)
+		selected, err := r.admitFollowing(kind)
+		if err != nil {
+			return ctx, err
 		}
-		if selected == 2 {
+		return context.WithValue(ctx, routedVersionKey{}, selected), nil
+	}
+	if kind != acp.InboundRequest {
+		return ctx, acp.NewMethodNotFound(method)
+	}
+	init, err := r.prepareInitialize(ctx, params)
+	if err != nil {
+		return ctx, err
+	}
+	if _, err := r.beginResponse(ctx, init.version); err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, routedInitializeKey{}, init), nil
+}
+
+// Handle implements acp.MethodHandler. Direct callers without a reader-side
+// admission hook use invocation order.
+func (r *ProtocolRouter) Handle(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+	info, ok := acp.InboundInfoFromContext(ctx)
+	kind := acp.InboundRequest
+	if ok {
+		kind = info.Kind
+	}
+	if method != AgentMethodInitialize {
+		selected, admitted := ctx.Value(routedVersionKey{}).(ProtocolVersion)
+		if !admitted {
+			var err *acp.RequestError
+			selected, err = r.admitFollowing(kind)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if selected == ProtocolVersionNumber {
+			if err := validateRequestID(ctx); err != nil {
+				return nil, err
+			}
+			return r.V2(ctx, method, params)
+		}
+		return r.V1(ctx, method, params)
+	}
+	if init, ok := ctx.Value(routedInitializeKey{}).(routedInitialize); ok {
+		if init.version == ProtocolVersionNumber {
 			if err := validateRequestID(ctx); err != nil {
 				return nil, err
 			}
 		}
-		switch selected {
-		case 1:
-			return r.V1(ctx, method, params)
-		case ProtocolVersionNumber:
-			return r.V2(ctx, method, params)
-		default:
-			return nil, acp.NewInvalidRequest(map[string]any{"error": "initialize must succeed before other methods"})
-		}
+		return init.handler(ctx, method, init.params)
 	}
-	if info, ok := acp.InboundInfoFromContext(ctx); ok && info.Kind != acp.InboundRequest {
+	if kind != acp.InboundRequest {
 		return nil, acp.NewMethodNotFound(method)
+	}
+	if err := r.awaitResponse(ctx); err != nil {
+		return nil, toRequestError(err)
+	}
+	init, err := r.prepareInitialize(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	finish, err := r.beginResponse(ctx, init.version)
+	if err != nil {
+		return nil, err
+	}
+	result, reqErr := init.handler(ctx, method, init.params)
+	finish(reqErr)
+	return result, reqErr
+}
+
+func (r *ProtocolRouter) prepareInitialize(ctx context.Context, params json.RawMessage) (routedInitialize, *acp.RequestError) {
+	if err := r.checkRepeatWindow(); err != nil {
+		return routedInitialize{}, err
 	}
 	requested, err := ProtocolVersionFromInitialize(params)
 	if err != nil {
-		return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
+		return routedInitialize{}, acp.NewInvalidParams(map[string]any{"error": err.Error()})
 	}
-	if err := r.checkRepeatVersion(requested); err != nil {
-		return nil, err
+	if r.selectedVersion() == ProtocolVersionNumber && requested < ProtocolVersionNumber {
+		return routedInitialize{}, NewUnsupportedProtocolVersion(requested, []ProtocolVersion{ProtocolVersionNumber})
 	}
 	var handler acp.MethodHandler
 	selected := ProtocolVersion(0)
@@ -92,17 +160,17 @@ func (r *ProtocolRouter) Handle(ctx context.Context, method string, params json.
 		if r.V2 != nil {
 			supported = append(supported, 2)
 		}
-		return nil, NewUnsupportedProtocolVersion(requested, supported)
+		return routedInitialize{}, NewUnsupportedProtocolVersion(requested, supported)
 	}
 	if selected == 2 {
 		if err := validateRequestID(ctx); err != nil {
-			return nil, err
+			return routedInitialize{}, err
 		}
 	}
 	if selected == 2 || (selected == 1 && requested >= 2) {
 		params, err = normalizeInitialize(params, requested, selected)
 		if err != nil {
-			return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
+			return routedInitialize{}, acp.NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 	}
 
@@ -111,26 +179,21 @@ func (r *ProtocolRouter) Handle(ctx context.Context, method string, params json.
 		// future fields and capability payloads needed by a downstream handler.
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(params, &fields); err != nil {
-			return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
+			return routedInitialize{}, acp.NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if selected == 1 && requested >= ProtocolVersionNumber {
 			fields, err = v1InitializeFields(params, fields)
 			if err != nil {
-				return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
+				return routedInitialize{}, acp.NewInvalidParams(map[string]any{"error": err.Error()})
 			}
 		}
 		fields["protocolVersion"] = json.RawMessage(fmt.Sprint(selected))
 		params, err = json.Marshal(fields)
 		if err != nil {
-			return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
+			return routedInitialize{}, acp.NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 	}
-	if err := r.begin(selected); err != nil {
-		return nil, err
-	}
-	result, reqErr := handler(ctx, method, params)
-	r.finish(selected, reqErr)
-	return result, reqErr
+	return routedInitialize{version: selected, handler: handler, params: params}, nil
 }
 
 // Only shared capabilities survive a fallback to the stable v1 surface.

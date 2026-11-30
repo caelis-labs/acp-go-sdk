@@ -18,6 +18,10 @@ type errorAgent struct {
 	err error
 }
 
+func (errorAgent) Initialize(ctx context.Context, req InitializeRequest) (InitializeResponse, error) {
+	return (&alpha9Agent{}).Initialize(ctx, req)
+}
+
 func (a errorAgent) NewSession(context.Context, NewSessionRequest) (NewSessionResponse, error) {
 	return NewSessionResponse{}, a.err
 }
@@ -44,6 +48,9 @@ func TestDispatchPreservesProtocolErrors(t *testing.T) {
 			defer func() { _ = peer.Close() }()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+			if _, err := acp.SendRequest[InitializeResponse](peer, ctx, AgentMethodInitialize, testInitializeRequest()); err != nil {
+				t.Fatal(err)
+			}
 			_, err = acp.SendRequest[NewSessionResponse](peer, ctx, AgentMethodSessionNew, NewSessionRequest{Cwd: "/tmp"})
 			var got *acp.RequestError
 			if !errors.As(err, &got) || !reflect.DeepEqual(got, tc.want) {
@@ -87,7 +94,7 @@ func inboundContext(t *testing.T, notification bool) context.Context {
 
 func TestDispatchRejectsWrongMessageKindsBeforeDecoding(t *testing.T) {
 	requestCtx, notificationCtx := inboundContext(t, false), inboundContext(t, true)
-	agent := &AgentSideConnection{} // A dispatched business method would panic.
+	agent := &AgentSideConnection{initialization: initialization{selected: ProtocolVersionNumber}} // A dispatched business method would panic.
 	client := &ClientSideConnection{}
 	for _, tc := range []struct {
 		handler acp.MethodHandler
@@ -96,8 +103,8 @@ func TestDispatchRejectsWrongMessageKindsBeforeDecoding(t *testing.T) {
 	}{
 		{agent.handle, []string{AgentMethodSessionCancel}, requestCtx},
 		{agent.handle, []string{AgentMethodInitialize, AgentMethodSessionNew, AgentMethodSessionPrompt, AgentMethodSessionResume, AgentMethodSessionList, AgentMethodSessionClose, AgentMethodSessionDelete, AgentMethodAuthLogin, AgentMethodAuthLogout, AgentMethodSessionSetConfigOption}, notificationCtx},
-		{client.handle, []string{ClientMethodSessionUpdate, ClientMethodElicitationComplete}, requestCtx},
-		{client.handle, []string{ClientMethodSessionRequestPermission, ClientMethodElicitationCreate}, notificationCtx},
+		{client.Handle, []string{ClientMethodSessionUpdate, ClientMethodElicitationComplete}, requestCtx},
+		{client.Handle, []string{ClientMethodSessionRequestPermission, ClientMethodElicitationCreate}, notificationCtx},
 	} {
 		for _, method := range tc.methods {
 			_, err := tc.handler(tc.ctx, method, json.RawMessage(`null`))

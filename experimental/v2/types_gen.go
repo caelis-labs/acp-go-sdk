@@ -14353,7 +14353,7 @@ func (u *PlanUpdateContent) UnmarshalJSON(b []byte) error {
 					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 						return errors.New("invalid variant payload")
 					}
-					var value []PlanEntry
+					var value []json.RawMessage
 					if json.Unmarshal(raw, &value) != nil {
 						return errors.New("invalid variant payload")
 					}
@@ -23566,7 +23566,7 @@ func (u *SessionUpdate) UnmarshalJSON(b []byte) error {
 					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 						return errors.New("invalid variant payload")
 					}
-					var value []AvailableCommand
+					var value []json.RawMessage
 					if json.Unmarshal(raw, &value) != nil {
 						return errors.New("invalid variant payload")
 					}
@@ -23599,7 +23599,7 @@ func (u *SessionUpdate) UnmarshalJSON(b []byte) error {
 					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 						return errors.New("invalid variant payload")
 					}
-					var value []SessionConfigOption
+					var value []json.RawMessage
 					if json.Unmarshal(raw, &value) != nil {
 						return errors.New("invalid variant payload")
 					}
@@ -27934,7 +27934,7 @@ func (u *ToolCallContent) UnmarshalJSON(b []byte) error {
 					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 						return errors.New("invalid variant payload")
 					}
-					var value []DiffChange
+					var value []json.RawMessage
 					if json.Unmarshal(raw, &value) != nil {
 						return errors.New("invalid variant payload")
 					}

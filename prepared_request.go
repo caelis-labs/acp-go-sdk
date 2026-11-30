@@ -633,6 +633,9 @@ func (r *PreparedRequest[T]) completeResponse(
 			return result, lifecycleError("observe", RequestSubmissionPossible, fmt.Errorf("acp: response observer: %w", err)), false
 		}
 	}
+	if response.receiveErr != nil {
+		return result, lifecycleError("receive", RequestSubmissionPossible, response.receiveErr), false
+	}
 	if response.msg.Error != nil {
 		return result, lifecycleError("wait", RequestSubmissionPossible, response.msg.Error), false
 	}

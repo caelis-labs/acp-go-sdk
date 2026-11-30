@@ -62,8 +62,8 @@ func TestNotificationFilterDoesNotInterceptRequestsOrCancellation(t *testing.T) 
 	}
 	defer func() { _ = c.Close() }()
 	id := json.RawMessage(`1`)
-	c.dispatchMessage(anyMessage{JSONRPC: "2.0", ID: &id, Method: "request"}, nil)
-	c.dispatchMessage(anyMessage{JSONRPC: "2.0", Method: jsonRPCMethodCancelRequest, Params: json.RawMessage(`{"requestId":1}`)}, nil)
+	c.dispatchMessage(anyMessage{JSONRPC: "2.0", ID: &id, Method: "request"}, nil, false)
+	c.dispatchMessage(anyMessage{JSONRPC: "2.0", Method: jsonRPCMethodCancelRequest, Params: json.RawMessage(`{"requestId":1}`)}, nil, false)
 	request := <-c.requestQueue
 	if request.ctx.Err() != context.Canceled {
 		t.Fatal("cancellation did not bypass admission filter")

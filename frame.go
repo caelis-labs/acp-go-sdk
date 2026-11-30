@@ -57,6 +57,10 @@ type batchEntry struct {
 // ParseTransportFrame classifies one JSON value. raw is copied; the caller may
 // reuse the input buffer.
 func ParseTransportFrame(raw []byte) TransportFrame {
+	return parseTransportFrame(raw, false)
+}
+
+func parseTransportFrame(raw []byte, rejectBatch bool) TransportFrame {
 	trimmed := bytes.TrimSpace(raw)
 	copied := append(json.RawMessage(nil), trimmed...)
 	if len(copied) == 0 || !json.Valid(copied) {
@@ -70,6 +74,9 @@ func ParseTransportFrame(raw []byte) TransportFrame {
 		}
 		return TransportFrame{Raw: copied, Kind: FrameKindSingle, single: msg}
 	case '[':
+		if rejectBatch {
+			return TransportFrame{Raw: copied, Kind: FrameKindMalformed, err: NewInvalidRequest(nil)}
+		}
 		var elems []json.RawMessage
 		if err := json.Unmarshal(copied, &elems); err != nil {
 			return TransportFrame{Raw: copied, Kind: FrameKindMalformed, err: NewParseError(nil)}

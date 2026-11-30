@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"sync"
@@ -46,6 +47,17 @@ func NewAgentSideConnectionWithOptions(agent Agent, peerInput io.Writer, peerOut
 	asc.conn = conn
 	conn.start()
 	return asc, nil
+}
+
+// NewAgentSideConnectionView binds stable typed dispatch to an existing
+// connection. The owner routes incoming messages to Handle.
+func NewAgentSideConnectionView(conn *Connection, agent Agent) *AgentSideConnection {
+	return &AgentSideConnection{conn: conn, agent: agent, sessionCancels: make(map[string]*sessionPromptCancel)}
+}
+
+// Handle dispatches an inbound message using the stable Agent handlers.
+func (a *AgentSideConnection) Handle(ctx context.Context, method string, params json.RawMessage) (any, *RequestError) {
+	return a.handleWithExtensions(ctx, method, params)
 }
 
 // Done exposes a channel that closes when the peer disconnects.

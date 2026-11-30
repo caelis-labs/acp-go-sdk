@@ -14,49 +14,110 @@ import (
 type initialization struct {
 	mu           sync.Mutex
 	selected     ProtocolVersion
-	initialized  bool
 	initializing bool
 	otherRequest bool
+	responding   chan struct{}
 }
 
 func (s *initialization) begin(selected ProtocolVersion) *acp.RequestError {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.initializing || (s.initialized && s.selected == 0) || (s.selected != 0 && (s.selected != 2 || selected != s.selected || s.otherRequest)) {
+	if s.initializing || (s.selected != 0 && (s.selected != 2 || selected != s.selected || s.otherRequest)) {
 		return acp.NewInvalidRequest(map[string]any{"error": "initialize is not allowed in the current connection state"})
 	}
-	s.initialized = true
 	s.initializing = true
 	return nil
 }
 
-func (s *initialization) finish(selected ProtocolVersion, err *acp.RequestError) {
+func (s *initialization) finish(selected ProtocolVersion, success bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.initializing = false
-	if err == nil {
+	if success {
 		s.selected = selected
 	}
-}
-
-// route makes request admission atomic with ending the repeat window.
-func (s *initialization) route(ctx context.Context) (ProtocolVersion, bool) {
-	info, ok := acp.InboundInfoFromContext(ctx)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if (!ok || info.Kind == acp.InboundRequest) && s.initialized {
-		s.otherRequest = true
+	if s.responding != nil {
+		close(s.responding)
+		s.responding = nil
 	}
-	return s.selected, s.initializing
 }
 
-func (s *initialization) checkRepeatVersion(requested ProtocolVersion) *acp.RequestError {
+// beginResponse reserves the handshake until the complete response succeeds.
+func (s *initialization) beginResponse(ctx context.Context, selected ProtocolVersion) (func(*acp.RequestError), *acp.RequestError) {
+	if err := s.begin(selected); err != nil {
+		return nil, err
+	}
+	before := func() {
+		s.mu.Lock()
+		s.responding = make(chan struct{})
+		s.mu.Unlock()
+	}
+	if err := acp.OnResponseWrite(ctx, before, func(success bool) { s.finish(selected, success) }); err != nil {
+		// ProtocolRouter may be called directly without an SDK transport.
+		return func(err *acp.RequestError) { s.finish(selected, err == nil) }, nil
+	}
+	return func(*acp.RequestError) {}, nil
+}
+
+func (s *initialization) awaitResponse(ctx context.Context) error {
+	s.mu.Lock()
+	responding := s.responding
+	s.mu.Unlock()
+	// A peer can read the complete response before the local Write returns.
+	// This barrier starts only once the whole frame is ready, so requests
+	// from within the same v1 initialization batch cannot wait on one another.
+	if responding != nil {
+		select {
+		case <-responding:
+		case <-ctx.Done():
+		}
+	}
+	// The barrier and cancellation may both be ready after a failed write.
+	return context.Cause(ctx)
+}
+
+// checkRepeatWindow checks phase before inspecting initialize parameters.
+func (s *initialization) checkRepeatWindow() *acp.RequestError {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.selected == 2 && requested < 2 {
-		return acp.NewInvalidRequest(map[string]any{"error": "a repeated initialize must use the selected protocol version"})
+	if s.selected == ProtocolVersionNumber && s.otherRequest {
+		return acp.NewInvalidRequest(map[string]any{"error": "initialize cannot be repeated after another request"})
 	}
 	return nil
+}
+
+// admitFollowing closes the repeat window in arrival order. Requests refused
+// during an in-flight handshake and all notifications leave the window open.
+func (s *initialization) admitFollowing(kind acp.InboundKind) (ProtocolVersion, *acp.RequestError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.selected == 0 || s.initializing {
+		return 0, acp.NewInvalidRequest(map[string]any{"error": "initialize must succeed before other methods"})
+	}
+	if kind == acp.InboundRequest {
+		s.otherRequest = true
+	}
+	return s.selected, nil
+}
+
+func (s *initialization) selectedVersion() ProtocolVersion {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.selected
+}
+
+func (s *initialization) admitStable(ctx context.Context, method string, _ json.RawMessage, kind acp.InboundKind) (context.Context, *acp.RequestError) {
+	if err := s.awaitResponse(ctx); err != nil {
+		return ctx, toRequestError(err)
+	}
+	if method == AgentMethodInitialize {
+		if kind == acp.InboundRequest {
+			return ctx, nil
+		}
+		return ctx, acp.NewMethodNotFound(method)
+	}
+	_, err := s.admitFollowing(kind)
+	return ctx, err
 }
 
 // NewUnsupportedProtocolVersion reports the v2 negotiation error without
@@ -113,37 +174,58 @@ func normalizeInitialize(params json.RawMessage, requested, selected ProtocolVer
 	return json.Marshal(fields)
 }
 
-func (a *AgentSideConnection) initialize(ctx context.Context, params json.RawMessage) (result any, reqErr *acp.RequestError) {
-	// Version is inspected before version-specific fields, including required info.
+type initializeRequestKey struct{}
+
+func (a *AgentSideConnection) admit(ctx context.Context, method string, params json.RawMessage, kind acp.InboundKind) (context.Context, *acp.RequestError) {
+	if err := a.awaitResponse(ctx); err != nil {
+		return ctx, toRequestError(err)
+	}
+	if method != AgentMethodInitialize {
+		_, err := a.admitFollowing(kind)
+		return ctx, err
+	}
+	if kind != acp.InboundRequest {
+		return ctx, acp.NewMethodNotFound(method)
+	}
+	if err := a.checkRepeatWindow(); err != nil {
+		return ctx, err
+	}
+	// Report an unsupported offer before decoding profile-specific fields.
 	requested, err := ProtocolVersionFromInitialize(params)
 	if err != nil {
-		return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
-	}
-	if reqErr := a.checkRepeatVersion(requested); reqErr != nil {
-		return nil, reqErr
+		return ctx, acp.NewInvalidParams(map[string]any{"error": err.Error()})
 	}
 	selected, err := SelectProtocolVersion(requested)
 	if err != nil {
-		return nil, NewUnsupportedProtocolVersion(requested, []ProtocolVersion{2})
+		return ctx, NewUnsupportedProtocolVersion(requested, []ProtocolVersion{2})
 	}
-	if reqErr = a.begin(selected); reqErr != nil {
-		return nil, reqErr
-	}
-	defer func() { a.finish(selected, reqErr) }()
-	params, err = normalizeInitialize(params, requested, selected)
-	if err != nil {
-		return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
-	}
-	req, reqErr := decodeParams[InitializeRequest](params)
+	req, reqErr := decodeInitializeRequest(params, requested, selected)
 	if reqErr != nil {
-		return nil, reqErr
+		return ctx, reqErr
 	}
+	if _, reqErr = a.beginResponse(ctx, selected); reqErr != nil {
+		return ctx, reqErr
+	}
+	return context.WithValue(ctx, initializeRequestKey{}, req), nil
+}
+
+func (a *AgentSideConnection) initialize(ctx context.Context) (any, *acp.RequestError) {
+	req := ctx.Value(initializeRequestKey{}).(InitializeRequest)
 	resp, err := a.agent.Initialize(ctx, req)
 	if err != nil {
 		return nil, toRequestError(err)
 	}
-	if resp.ProtocolVersion != selected {
+	if resp.ProtocolVersion != req.ProtocolVersion {
 		return nil, acp.NewInvalidParams(map[string]any{"error": "agent returned a different protocol version"})
 	}
 	return resp, nil
+}
+
+// decodeInitializeRequest is shared by routing and typed initialize dispatch.
+func decodeInitializeRequest(params json.RawMessage, requested, selected ProtocolVersion) (InitializeRequest, *acp.RequestError) {
+	normalized, err := normalizeInitialize(params, requested, selected)
+	if err != nil {
+		return InitializeRequest{}, acp.NewInvalidParams(map[string]any{"error": err.Error()})
+	}
+	return decodeParams[InitializeRequest](normalized)
 }
