@@ -125,11 +125,12 @@ func (r *ProtocolRouter) Handle(ctx context.Context, method string, params json.
 			return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 	}
-	if err := r.begin(selected); err != nil {
+	finish, errResponse := r.beginResponse(ctx, selected)
+	if err := errResponse; err != nil {
 		return nil, err
 	}
 	result, reqErr := handler(ctx, method, params)
-	r.finish(selected, reqErr)
+	finish(reqErr)
 	return result, reqErr
 }
 

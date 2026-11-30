@@ -22,17 +22,19 @@ Draft ACP v2 types and helpers live in the isolated `github.com/caelis-labs/acp-
 
 ## Typed connection negotiation
 
-Use `NegotiateAgentStdio` with the stable and experimental Agent implementations
-to serve both versions from one stdio entry point. The first initialize offer
-selects a typed dispatcher for the lifetime of the stream. A stable-only
-installation can continue using the root `NewAgentSideConnection` directly.
+Use `NegotiateAgentStdio` with both Agent implementations to serve v1 and v2
+from one stdio entry point. A valid initialize request selects the typed
+dispatcher. Earlier notifications and unsolicited responses are ignored, and
+invalid requests leave room for a valid initialize. The selected dispatcher
+admits Session work after it writes the successful initialize response. Go's
+stable v1 transport continues to accept v1 batches and IDs.
 
-A Client which owns its protocol negotiation can bind experimental dispatch
-and requests to its existing SDK `Connection` with
-`NewClientSideConnectionView`. Its connection handler delegates to the view's
-`Handle` after v2 is selected. Applications using separate connections can use
-the original typed constructors. Applications should obtain the negotiated
-version before sending Session requests.
+Use `NewClientSideConnectionView` on a shared SDK connection and call
+`Negotiate` to offer v2 with a stable fallback. The reader applies the chosen
+envelope rules as soon as it receives the matching, valid response. Route
+inbound v2 methods to the view's `Handle` using `ProtocolVersion`. An optional
+delivery callback can apply the initialization result before later
+notifications run. Stable-only callers can keep the original v1 constructors.
 
 ## Draft v2 protocol semantics covered
 

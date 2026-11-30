@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sync/atomic"
 
 	acp "github.com/caelis-labs/acp-go-sdk"
 )
@@ -29,8 +30,9 @@ type AgentSideConnection struct {
 
 // ClientSideConnection is the experimental v2 client view of a connection.
 type ClientSideConnection struct {
-	conn   *acp.Connection
-	client Client
+	conn    *acp.Connection
+	client  Client
+	version atomic.Uint32
 }
 
 // NewAgentSideConnection binds a v2 Agent to a JSON-RPC connection.
@@ -47,6 +49,7 @@ func NewAgentSideConnectionWithOptions(agent Agent, peerInput io.Writer, peerOut
 		return nil, err
 	}
 	asc.conn = conn
+	conn.SetInboundAdmission(asc.admit)
 	conn.Start()
 	return asc, nil
 }
@@ -105,14 +108,11 @@ func (c *AgentSideConnection) RequestPermission(ctx context.Context, params Requ
 }
 
 func (c *ClientSideConnection) Initialize(ctx context.Context, params InitializeRequest) (InitializeResponse, error) {
-	response, err := acp.SendRequest[InitializeResponse](c.conn, ctx, AgentMethodInitialize, params)
+	response, err := c.negotiate(ctx, params, false, nil)
 	if err != nil {
 		return InitializeResponse{}, err
 	}
-	if response.ProtocolVersion != ProtocolVersionNumber || response.ProtocolVersion > params.ProtocolVersion {
-		return InitializeResponse{}, acp.NewInvalidParams(map[string]any{"error": "agent selected an unsupported protocol version", "protocolVersion": response.ProtocolVersion})
-	}
-	return response, nil
+	return *response.V2, nil
 }
 
 func (c *ClientSideConnection) NewSession(ctx context.Context, params NewSessionRequest) (NewSessionResponse, error) {

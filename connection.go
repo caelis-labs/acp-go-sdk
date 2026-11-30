@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -114,12 +113,13 @@ func normalizeConnectionOptions(opts ConnectionOptions) (ConnectionOptions, erro
 }
 
 type anyMessage struct {
-	JSONRPC string           `json:"jsonrpc"`
-	ID      *json.RawMessage `json:"id,omitempty"`
-	Method  string           `json:"method,omitempty"`
-	Params  json.RawMessage  `json:"params,omitempty"`
-	Result  json.RawMessage  `json:"result,omitempty"`
-	Error   *RequestError    `json:"error,omitempty"`
+	JSONRPC  string           `json:"jsonrpc"`
+	ID       *json.RawMessage `json:"id,omitempty"`
+	Method   string           `json:"method,omitempty"`
+	Params   json.RawMessage  `json:"params,omitempty"`
+	Result   json.RawMessage  `json:"result,omitempty"`
+	Error    *RequestError    `json:"error,omitempty"`
+	hasError bool
 }
 
 // UnmarshalJSON preserves the distinction between an omitted id and the
@@ -140,12 +140,14 @@ func (m *anyMessage) UnmarshalJSON(data []byte) error {
 		id := json.RawMessage(append([]byte(nil), rawID...))
 		decoded.ID = &id
 	}
+	_, decoded.hasError = fields["error"]
 	*m = anyMessage(decoded)
 	return nil
 }
 
 type responseEnvelope struct {
 	msg                   anyMessage
+	receiveErr            error
 	notificationWatermark uint64
 	delivery              *responseDelivery
 }
@@ -156,8 +158,9 @@ type pendingResponse struct {
 	response  responseEnvelope
 	err       error
 	delivery  *responseDelivery
-	admitted  bool // guarded by Connection.mu
-	responded bool // guarded by Connection.mu
+	admitted  bool                              // guarded by Connection.mu
+	responded bool                              // guarded by Connection.mu
+	receive   func(json.RawMessage, bool) error // installed before admission
 }
 
 func (p *pendingResponse) complete(response responseEnvelope, err error) {
@@ -194,6 +197,7 @@ type afterResponseState struct {
 	mu       sync.Mutex
 	sealed   bool
 	callback func(context.Context) error
+	commit   func(bool)
 	reserve  func() error
 }
 
@@ -215,13 +219,13 @@ func (s *afterResponseState) add(callback func(context.Context) error) error {
 	return nil
 }
 
-func (s *afterResponseState) seal() func(context.Context) error {
+func (s *afterResponseState) seal() (func(context.Context) error, func(bool)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sealed = true
 	callback := s.callback
 	s.callback = nil
-	return callback
+	return callback, s.commit
 }
 
 type notificationSequenceContextKey struct{}
@@ -241,6 +245,7 @@ type queuedRequest struct {
 }
 
 type responseCompletion struct {
+	commit   func(bool)
 	finish   func()
 	callback func(context.Context) error
 }
@@ -261,6 +266,7 @@ type queuedWrite struct {
 	data       []byte
 	done       chan writeResult
 	beginWrite func() error
+	afterWrite func(bool)
 }
 
 type writeResult struct {
@@ -288,6 +294,29 @@ func AfterResponse(ctx context.Context, callback func(context.Context) error) er
 	return state.add(callback)
 }
 
+// OnResponseWritten registers a non-blocking transport callback. It runs on
+// the writer after the entire successful result (or batch) has been written.
+// A failed result or transport write reports false. Use AfterResponse for
+// callbacks that initiate work or perform I/O.
+func OnResponseWritten(ctx context.Context, commit func(bool)) error {
+	state, ok := ctx.Value(afterResponseContextKey{}).(*afterResponseState)
+	if !ok || commit == nil {
+		return ErrAfterResponseUnavailable
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.sealed || state.commit != nil {
+		return ErrAfterResponseUnavailable
+	}
+	state.commit = commit
+	return nil
+}
+
+type envelopePolicy struct {
+	rejectBatch bool
+	requestID   func(json.RawMessage) bool
+}
+
 // Connection is a bounded, bidirectional JSON-RPC 2.0 connection over
 // newline-delimited JSON.
 type Connection struct {
@@ -299,9 +328,11 @@ type Connection struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 
-	nextID      atomic.Uint64
-	logger      atomic.Pointer[slog.Logger]
-	rejectBatch atomic.Bool
+	nextID       atomic.Uint64
+	logger       atomic.Pointer[slog.Logger]
+	envelopes    atomic.Pointer[envelopePolicy]
+	preface      *transportPreface
+	admitInbound func(context.Context, string, InboundKind, bool) *RequestError
 
 	mu       sync.Mutex
 	pending  map[string]*pendingResponse
@@ -365,10 +396,18 @@ func (c *Connection) Start() {
 	c.start()
 }
 
-// EnableBatchRejection rejects subsequent inbound JSON-RPC batches. Call it
-// when negotiation selects a version that disallows batch envelopes.
-func (c *Connection) EnableBatchRejection() {
-	c.rejectBatch.Store(true)
+// SetNegotiatedEnvelopePolicy sets additional rules for subsequent inbound
+// frames. Rules configured in ConnectionOptions continue to apply.
+func (c *Connection) SetNegotiatedEnvelopePolicy(rejectBatch bool, requestID func(json.RawMessage) bool) {
+	c.envelopes.Store(&envelopePolicy{rejectBatch: rejectBatch, requestID: requestID})
+}
+
+// SetInboundAdmission installs a reader-side admission check. The final
+// argument indicates a batch entry. The check may await connection-local state
+// using the connection context, and must never depend on another inbound frame.
+// Configure it before Start. A rejected notification is ignored.
+func (c *Connection) SetInboundAdmission(admit func(context.Context, string, InboundKind, bool) *RequestError) {
+	c.admitInbound = admit
 }
 
 func constructConnection(handler MethodHandler, peerInput io.Writer, peerOutput io.Reader, opts ConnectionOptions) (*Connection, error) {
@@ -401,7 +440,6 @@ func constructConnection(handler MethodHandler, peerInput io.Writer, peerOutput 
 		batchCallbackQueue:     make(chan func(context.Context) error, normalized.MaxPendingRequests),
 		batchCallbackSlots:     make(chan struct{}, normalized.MaxPendingRequests),
 	}
-	c.rejectBatch.Store(normalized.RejectBatch)
 	if normalized.Logger != nil {
 		c.logger.Store(normalized.Logger)
 	}
@@ -449,36 +487,29 @@ func (c *Connection) loggerOrDefault() *slog.Logger {
 func (c *Connection) receive() {
 	defer c.wg.Done()
 
-	initialSize := 64 * 1024
-	if c.opts.MaxFrameSize < initialSize {
-		initialSize = c.opts.MaxFrameSize
+	var scanner *bufio.Scanner
+	if c.preface != nil {
+		preface := c.preface
+		c.preface = nil
+		scanner = preface.scanner
+		if !c.dispatchFrame(preface.first) {
+			return
+		}
+	} else {
+		scanner = c.newTransportScanner()
 	}
-	scanner := bufio.NewScanner(c.r)
-	scanner.Buffer(make([]byte, 0, initialSize), c.opts.MaxFrameSize)
-
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
 			continue
 		}
-		if line[0] == '[' && c.rejectBatch.Load() && json.Valid(line) {
-			c.sendProtocolError(NewInvalidRequest(nil))
-			continue
-		}
-		if !c.dispatchFrame(ParseTransportFrame(line)) {
+		policy := c.envelopes.Load()
+		rejectBatch := c.opts.RejectBatch || (policy != nil && policy.rejectBatch)
+		if !c.dispatchFrame(parseTransportFrame(line, rejectBatch)) {
 			return
 		}
 	}
-
-	cause := transportError(TransportOperationRead, fmt.Errorf("%w: %w", ErrPeerClosed, io.EOF))
-	if err := scanner.Err(); err != nil {
-		if strings.Contains(err.Error(), "token too long") {
-			cause = fmt.Errorf("%w: %v", ErrFrameTooLarge, err)
-		} else {
-			cause = transportError(TransportOperationRead, fmt.Errorf("%w: %w", ErrPeerClosed, err))
-		}
-	}
-	c.shutdown(cause)
+	c.shutdown(transportReadCause(scanner))
 }
 
 func (c *Connection) dispatchFrame(frame TransportFrame) bool {
@@ -496,7 +527,7 @@ func (c *Connection) dispatchFrame(frame TransportFrame) bool {
 		c.sendProtocolError(err)
 		return true
 	case FrameKindSingle:
-		return c.dispatchMessage(frame.single, nil)
+		return c.dispatchMessage(frame.single, nil, false)
 	case FrameKindBatch:
 		return c.dispatchBatch(frame)
 	default:
@@ -536,14 +567,14 @@ func (c *Connection) dispatchBatch(frame TransportFrame) bool {
 			}
 			continue
 		}
-		if !c.dispatchMessage(entry.msg, write) {
+		if !c.dispatchMessage(entry.msg, write, true) {
 			return false
 		}
 	}
 	return true
 }
 
-func (c *Connection) dispatchMessage(msg anyMessage, write responseWriter) bool {
+func (c *Connection) dispatchMessage(msg anyMessage, write responseWriter, batched bool) bool {
 	if msg.JSONRPC != "2.0" {
 		c.loggerOrDefault().Warn("discarding frame with invalid jsonrpc version")
 		if write != nil {
@@ -559,10 +590,13 @@ func (c *Connection) dispatchMessage(msg anyMessage, write responseWriter) bool 
 	}
 	switch {
 	case msg.ID != nil && msg.Method == "":
-		c.handleResponse(&msg)
+		c.handleResponse(&msg, batched)
 	case msg.Method != "" && msg.ID != nil:
-		c.enqueueRequest(msg, write)
+		c.enqueueRequest(msg, write, batched)
 	case msg.Method != "":
+		if c.admitInbound != nil && c.admitInbound(c.ctx, msg.Method, InboundNotification, batched) != nil {
+			return true
+		}
 		if !c.enqueueNotification(msg) {
 			c.shutdown(ErrNotificationQueueFull)
 			return false
@@ -583,8 +617,10 @@ func (c *Connection) sendProtocolError(reqErr *RequestError) {
 	_ = c.sendMessage(c.ctx, anyMessage{ID: &nullID, Error: reqErr})
 }
 
-func (c *Connection) enqueueRequest(msg anyMessage, write responseWriter) {
-	if c.opts.AcceptRequestID != nil && !c.opts.AcceptRequestID(*msg.ID) {
+func (c *Connection) enqueueRequest(msg anyMessage, write responseWriter, batched bool) {
+	policy := c.envelopes.Load()
+	if (c.opts.AcceptRequestID != nil && !c.opts.AcceptRequestID(*msg.ID)) ||
+		(policy != nil && policy.requestID != nil && !policy.requestID(*msg.ID)) {
 		nullID := json.RawMessage("null")
 		_ = c.writeResponse(c.ctx, write, anyMessage{ID: &nullID, Error: NewInvalidRequest(map[string]any{"error": "invalid request id for selected profile"})})
 		return
@@ -594,6 +630,13 @@ func (c *Connection) enqueueRequest(msg anyMessage, write responseWriter) {
 	if err != nil {
 		_ = c.writeResponse(c.ctx, write, anyMessage{ID: msg.ID, Error: NewInvalidRequest(map[string]any{"error": "invalid request id"})})
 		return
+	}
+
+	if c.admitInbound != nil {
+		if err := c.admitInbound(c.ctx, msg.Method, InboundRequest, batched); err != nil {
+			_ = c.writeResponse(c.ctx, write, anyMessage{ID: msg.ID, Error: err})
+			return
+		}
 	}
 
 	reqCtx, cancel := context.WithCancelCause(c.ctx)
@@ -807,14 +850,13 @@ func (c *Connection) processWrites() {
 					continue
 				}
 			}
-			n, err := c.w.Write(write.data)
-			if err == nil && n != len(write.data) {
-				err = io.ErrShortWrite
+			err := c.writeTransportBytes(write.data)
+			if write.afterWrite != nil {
+				write.afterWrite(err == nil)
 			}
 			if err != nil {
-				failure := transportError(TransportOperationWrite, err)
-				write.done <- writeResult{err: failure}
-				c.shutdown(failure)
+				write.done <- writeResult{err: err}
+				c.shutdown(err)
 				return
 			}
 			write.done <- writeResult{}
@@ -837,7 +879,7 @@ func (c *Connection) processCancelRequests() {
 	}
 }
 
-func (c *Connection) handleResponse(msg *anyMessage) {
+func (c *Connection) handleResponse(msg *anyMessage, batched bool) {
 	idKey, err := canonicalJSONRPCIDKey(*msg.ID)
 	if err != nil {
 		c.loggerOrDefault().Warn("discarding response with invalid id", "err", err)
@@ -866,7 +908,16 @@ func (c *Connection) handleResponse(msg *anyMessage) {
 	c.notifyMu.Lock()
 	notificationWatermark := c.lastEnqueuedNotificationSeq
 	c.notifyMu.Unlock()
+	var receiveErr error
+	if pending.receive != nil && msg.Error == nil {
+		if msg.hasError {
+			receiveErr = NewInvalidRequest(nil)
+		} else {
+			receiveErr = pending.receive(msg.Result, batched)
+		}
+	}
 	pending.complete(responseEnvelope{
+		receiveErr:            receiveErr,
 		msg:                   *msg,
 		notificationWatermark: notificationWatermark,
 		delivery:              pending.delivery,
@@ -927,7 +978,7 @@ func (c *Connection) handleInbound(ctx context.Context, req *anyMessage, respons
 		return
 	}
 
-	callback := afterResponse.seal()
+	callback, commit := afterResponse.seal()
 	responseSucceeded := false
 	if reqErr != nil {
 		response.Error = reqErr
@@ -940,6 +991,11 @@ func (c *Connection) handleInbound(ctx context.Context, req *anyMessage, respons
 			responseSucceeded = true
 		}
 	}
+	var afterWrite func(bool)
+	if commit != nil {
+		afterWrite = func(written bool) { commit(responseSucceeded && written) }
+	}
+
 	if write != nil {
 		// Release the handler before waiting for other entries in this batch.
 		// Only the collector owns the reserved callback from this point onward.
@@ -947,10 +1003,17 @@ func (c *Connection) handleInbound(ctx context.Context, req *anyMessage, respons
 			<-c.batchCallbackSlots
 			callback = nil
 		}
-		_ = write(c.ctx, response, responseCompletion{finish: responseCommitted, callback: callback})
+		_ = write(c.ctx, response, responseCompletion{commit: afterWrite, finish: responseCommitted, callback: callback})
 		return
 	}
-	if err := c.writeResponse(c.ctx, nil, response); err != nil {
+	encoded, err := encodeMessage(response)
+	if err != nil {
+		if afterWrite != nil {
+			afterWrite(false)
+		}
+		return
+	}
+	if err := c.sendEncodedAfterWrite(c.ctx, encoded, afterWrite); err != nil {
 		return
 	}
 	if responseCommitted != nil {
@@ -1007,7 +1070,11 @@ func (c *Connection) SendTransportFrame(ctx context.Context, frame TransportFram
 }
 
 func (c *Connection) sendEncoded(ctx context.Context, encoded []byte) error {
-	write := queuedWrite{ctx: ctx, data: encoded, done: make(chan writeResult, 1)}
+	return c.sendEncodedAfterWrite(ctx, encoded, nil)
+}
+
+func (c *Connection) sendEncodedAfterWrite(ctx context.Context, encoded []byte, afterWrite func(bool)) error {
+	write := queuedWrite{ctx: ctx, data: encoded, done: make(chan writeResult, 1), afterWrite: afterWrite}
 	select {
 	case <-ctx.Done():
 		return context.Cause(ctx)
@@ -1078,7 +1145,9 @@ func (b *batchReply) complete(index int, msg anyMessage, completion responseComp
 	}
 	encoded, err := encodeBatchResponses(b.replies)
 	if err == nil {
-		err = b.c.sendEncoded(b.c.ctx, encoded)
+		err = b.c.sendEncodedAfterWrite(b.c.ctx, encoded, b.commit)
+	} else {
+		b.commit(false)
 	}
 	// Retire every request before any callback runs. Other entries may have
 	// finished on different workers, but their IDs stay reserved until flush.
@@ -1103,9 +1172,17 @@ func (b *batchReply) complete(index int, msg anyMessage, completion responseComp
 	return err
 }
 
+func (b *batchReply) commit(written bool) {
+	for _, completion := range b.completions {
+		if completion.commit != nil {
+			completion.commit(written)
+		}
+	}
+}
+
 // SendRequest sends a JSON-RPC request and decodes its typed result.
 func SendRequest[T any](c *Connection, ctx context.Context, method string, params any) (T, error) {
-	return sendRequest[T](c, ctx, method, params, nil)
+	return sendRequest[T](c, ctx, method, params, nil, nil)
 }
 
 // SendRequestWithResponseHook sends a JSON-RPC request and invokes hook after
@@ -1115,15 +1192,25 @@ func SendRequest[T any](c *Connection, ctx context.Context, method string, param
 // deliveries are bounded by MaxPendingRequests. The hook must not wait for work
 // that depends on a later notification from c.
 func SendRequestWithResponseHook[T any](c *Connection, ctx context.Context, method string, params any, hook func(context.Context, T) error) (T, error) {
-	return sendRequest(c, ctx, method, params, hook)
+	return sendRequest(c, ctx, method, params, nil, hook)
 }
 
-func sendRequest[T any](c *Connection, ctx context.Context, method string, params any, hook func(context.Context, T) error) (T, error) {
+// SendRequestWithReceiveHook calls receive when the reader matches the
+// successful response, before parsing another frame. The callback may update
+// transport state and must not block or call the connection's I/O. Its
+// boolean argument indicates a batched response. The optional
+// delivery hook retains the ordering of SendRequestWithResponseHook.
+func SendRequestWithReceiveHook[T any](c *Connection, ctx context.Context, method string, params any, receive func(json.RawMessage, bool) error, hook func(context.Context, T) error) (T, error) {
+	return sendRequest(c, ctx, method, params, receive, hook)
+}
+
+func sendRequest[T any](c *Connection, ctx context.Context, method string, params any, receive func(json.RawMessage, bool) error, hook func(context.Context, T) error) (T, error) {
 	var result T
 	prepared, err := prepareRequestLifecycle(c, method, params, hook != nil, hook)
 	if err != nil {
 		return result, legacyRequestError(err)
 	}
+	prepared.pending.receive = receive
 	if err := prepared.Dispatch(ctx, DispatchOptions{}); err != nil {
 		prepared.Abandon()
 		if lifecycleContextFailure(err, ctx) {

@@ -14,9 +14,9 @@ import (
 type initialization struct {
 	mu           sync.Mutex
 	selected     ProtocolVersion
-	initialized  bool
 	initializing bool
 	otherRequest bool
+	responding   chan struct{}
 }
 
 func (s *initialization) begin(selected ProtocolVersion) *acp.RequestError {
@@ -25,7 +25,6 @@ func (s *initialization) begin(selected ProtocolVersion) *acp.RequestError {
 	if s.initializing || (s.selected != 0 && (s.selected != 2 || selected != s.selected || s.otherRequest)) {
 		return acp.NewInvalidRequest(map[string]any{"error": "initialize is not allowed in the current connection state"})
 	}
-	s.initialized = true
 	s.initializing = true
 	return nil
 }
@@ -34,9 +33,62 @@ func (s *initialization) finish(selected ProtocolVersion, err *acp.RequestError)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.initializing = false
+	if s.responding != nil {
+		close(s.responding)
+		s.responding = nil
+	}
 	if err == nil {
 		s.selected = selected
 	}
+}
+
+// beginResponse keeps admission closed during handler execution and response I/O.
+func (s *initialization) beginResponse(ctx context.Context, selected ProtocolVersion) (func(*acp.RequestError), *acp.RequestError) {
+	if err := s.begin(selected); err != nil {
+		return nil, err
+	}
+	if err := acp.OnResponseWritten(ctx, func(success bool) {
+		if success {
+			s.finish(selected, nil)
+		} else {
+			s.finish(selected, acp.NewInvalidRequest(nil))
+		}
+	}); err != nil {
+		// ProtocolRouter can also be called directly without an SDK transport.
+		return func(err *acp.RequestError) { s.finish(selected, err) }, nil
+	}
+	return func(err *acp.RequestError) {
+		if err == nil {
+			s.mu.Lock()
+			s.responding = make(chan struct{})
+			s.mu.Unlock()
+		}
+	}, nil
+}
+
+func (s *initialization) admit(ctx context.Context, method string, kind acp.InboundKind, batched bool) *acp.RequestError {
+	if method == AgentMethodInitialize && kind == acp.InboundRequest {
+		return nil
+	}
+	s.mu.Lock()
+	ready, responding := s.selected != 0 && !s.initializing, s.responding
+	s.mu.Unlock()
+	// A reader may see the next frame after the peer has read the response
+	// but before the local Write returns. Wait only for an assembled response.
+	// A sibling in the same batch cannot wait for its own response array.
+	if responding != nil && !batched {
+		select {
+		case <-responding:
+			s.mu.Lock()
+			ready = s.selected != 0 && !s.initializing
+			s.mu.Unlock()
+		case <-ctx.Done():
+		}
+	}
+	if method == AgentMethodInitialize || !ready {
+		return acp.NewInvalidRequest(map[string]any{"error": "initialize must succeed before other methods"})
+	}
+	return nil
 }
 
 // route makes request admission atomic with ending the repeat window.
@@ -44,7 +96,7 @@ func (s *initialization) route(ctx context.Context) (ProtocolVersion, bool) {
 	info, ok := acp.InboundInfoFromContext(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if (!ok || info.Kind == acp.InboundRequest) && s.initialized {
+	if (!ok || info.Kind == acp.InboundRequest) && s.selected != 0 {
 		s.otherRequest = true
 	}
 	return s.selected, s.initializing
@@ -126,15 +178,12 @@ func (a *AgentSideConnection) initialize(ctx context.Context, params json.RawMes
 	if err != nil {
 		return nil, NewUnsupportedProtocolVersion(requested, []ProtocolVersion{2})
 	}
-	if reqErr = a.begin(selected); reqErr != nil {
+	finish, reqErr := a.beginResponse(ctx, selected)
+	if reqErr != nil {
 		return nil, reqErr
 	}
-	defer func() { a.finish(selected, reqErr) }()
-	params, err = normalizeInitialize(params, requested, selected)
-	if err != nil {
-		return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
-	}
-	req, reqErr := decodeParams[InitializeRequest](params)
+	defer func() { finish(reqErr) }()
+	req, reqErr := decodeInitializeRequest(params, requested, selected)
 	if reqErr != nil {
 		return nil, reqErr
 	}
@@ -146,4 +195,13 @@ func (a *AgentSideConnection) initialize(ctx context.Context, params json.RawMes
 		return nil, acp.NewInvalidParams(map[string]any{"error": "agent returned a different protocol version"})
 	}
 	return resp, nil
+}
+
+// decodeInitializeRequest is shared by routing and typed initialize dispatch.
+func decodeInitializeRequest(params json.RawMessage, requested, selected ProtocolVersion) (InitializeRequest, *acp.RequestError) {
+	normalized, err := normalizeInitialize(params, requested, selected)
+	if err != nil {
+		return InitializeRequest{}, acp.NewInvalidParams(map[string]any{"error": err.Error()})
+	}
+	return decodeParams[InitializeRequest](normalized)
 }

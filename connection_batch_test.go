@@ -50,7 +50,7 @@ func TestConnectionAcceptsJSONRPCBatchAndRepliesAsArray(t *testing.T) {
 	if len(replies) != 2 || string(replies[0].ID) != "1" || string(replies[1].ID) != "2" {
 		t.Fatalf("replies = %#v", replies)
 	}
-	connection.EnableBatchRejection()
+	connection.SetNegotiatedEnvelopePolicy(true, nil)
 	if _, err := io.WriteString(peerSide, batch); err != nil {
 		t.Fatal(err)
 	}

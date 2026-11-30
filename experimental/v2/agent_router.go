@@ -1,8 +1,6 @@
 package v2
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,21 +16,13 @@ type NegotiatedAgentConnection struct {
 	V2 *AgentSideConnection
 }
 
-// NegotiateAgentStdio routes the first initialize to the matching typed
-// dispatcher on this NDJSON stream. With a stable implementation available,
-// a newer offer selects v2 when configured and otherwise selects v1. The
-// selected connection owns the original streams. No later request can switch
-// the dispatchers. To interrupt a blocked first read on cancellation, supply
-// a peerOutput that implements io.Closer.
+// NegotiateAgentStdio routes the first valid initialize to the matching typed
+// dispatcher. That dispatcher owns the stream until it closes. Stable-only
+// connections use the original v1 constructor. To interrupt a blocked first
+// read on cancellation, supply a peerOutput that implements io.Closer.
 func NegotiateAgentStdio(ctx context.Context, stable acp.Agent, experimental Agent, peerInput io.Writer, peerOutput io.Reader, opts acp.ConnectionOptions) (NegotiatedAgentConnection, error) {
 	if stable == nil && experimental == nil {
 		return NegotiatedAgentConnection{}, errors.New("acp: agent implementation is required")
-	}
-	if peerInput == nil || peerOutput == nil {
-		return NegotiatedAgentConnection{}, errors.New("acp: agent streams are required")
-	}
-	if opts.MaxFrameSize < 0 {
-		return NegotiatedAgentConnection{}, errors.New("acp: frame size must be positive")
 	}
 	if stable == nil {
 		peer, err := NewAgentSideConnectionWithOptions(experimental, peerInput, peerOutput, opts)
@@ -42,97 +32,104 @@ func NegotiateAgentStdio(ctx context.Context, stable acp.Agent, experimental Age
 		peer, err := acp.NewAgentSideConnectionWithOptions(stable, peerInput, peerOutput, opts)
 		return NegotiatedAgentConnection{V1: peer}, err
 	}
-	if opts.MaxFrameSize == 0 {
-		opts.MaxFrameSize = acp.DefaultConnectionOptions().MaxFrameSize
-	}
-	input, useV2, err := selectAgentInput(ctx, peerOutput, opts.MaxFrameSize)
+
+	var handle acp.MethodHandler
+	conn, err := acp.NewUnstartedConnection(func(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+		return handle(ctx, method, params)
+	}, peerInput, peerOutput, opts)
 	if err != nil {
 		return NegotiatedAgentConnection{}, err
 	}
-	if useV2 {
-		peer, err := NewAgentSideConnectionWithOptions(experimental, peerInput, input, opts)
-		return NegotiatedAgentConnection{V2: peer}, err
-	}
-	peer, err := acp.NewAgentSideConnectionWithOptions(stable, peerInput, input, opts)
-	return NegotiatedAgentConnection{V1: peer}, err
-}
 
-// selectAgentInput reads the first nonblank frame and returns it to the chosen SDK
-// connection verbatim. The SDK owns validation, dispatch and all later reads.
-func selectAgentInput(ctx context.Context, input io.Reader, maxFrameSize int) (io.Reader, bool, error) {
-	reader := bufio.NewReader(input)
-	closer, _ := input.(io.Closer)
-	if closer != nil {
-		stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
-		defer stop()
-	}
-	for {
-		var frame []byte
-		var err error
-		for {
-			var part []byte
-			part, err = reader.ReadSlice('\n')
-			if len(frame)+len(part) >= maxFrameSize {
-				return nil, false, acp.ErrFrameTooLarge
+	var version ProtocolVersion
+	if err := conn.ReadTransportPreface(ctx, func(frame acp.TransportFrame) (bool, json.RawMessage, *acp.RequestError) {
+		version = 0
+		var id json.RawMessage
+		var reject *acp.RequestError
+		picked := frame.MatchRequest(func(method string, requestID, params json.RawMessage) bool {
+			if method != AgentMethodInitialize {
+				id, reject = requestID, acp.NewInvalidRequest(nil)
+				return false
 			}
-			frame = append(frame, part...)
-			if !errors.Is(err, bufio.ErrBufferFull) {
-				break
+			if opts.AcceptRequestID != nil && !opts.AcceptRequestID(requestID) {
+				id, reject = nil, acp.NewInvalidRequest(nil)
+				return false
+			}
+			selected, responseID, problem := selectAgentInitialize(requestID, params)
+			if frame.Kind == acp.FrameKindBatch && selected == 1 {
+				version = selected
+				return false // Look for a v2 initialize before accepting a v1 batch.
+			}
+			version, id, reject = max(version, selected), responseID, problem
+			return selected != 0
+		})
+		picked = picked || version != 0
+		if picked && frame.Kind == acp.FrameKindBatch && (version == ProtocolVersionNumber || opts.RejectBatch) {
+			return false, nil, acp.NewInvalidRequest(nil)
+		}
+		if picked || frame.IsUnsolicited() {
+			return picked, nil, nil
+		}
+		if reject == nil {
+			reject = frame.ProtocolError()
+			if reject == nil {
+				reject = acp.NewInvalidRequest(nil)
 			}
 		}
-		if ctx.Err() != nil {
-			return nil, false, context.Cause(ctx)
-		}
-		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, false, err
-		}
-		if len(bytes.TrimSpace(frame)) == 0 && err == nil {
-			continue
-		}
-		next := io.MultiReader(bytes.NewReader(frame), reader)
-		if closer != nil {
-			next = replayInput{Reader: next, Closer: closer}
-		}
-		return next, requestsV2(frame), nil
+		return false, id, reject
+	}); err != nil {
+		return NegotiatedAgentConnection{}, err
 	}
-}
 
-type replayInput struct {
-	io.Reader
-	io.Closer
-}
-
-func requestsV2(frame []byte) bool {
-	type envelope struct {
-		Method string          `json:"method"`
-		Params json.RawMessage `json:"params"`
+	if version == ProtocolVersionNumber {
+		peer := &AgentSideConnection{conn: conn, agent: experimental}
+		handle = peer.handle
+		conn.SetNegotiatedEnvelopePolicy(true, IsValidRequestID)
+		conn.SetInboundAdmission(peer.admit)
+		conn.Start()
+		return NegotiatedAgentConnection{V2: peer}, nil
 	}
-	selectV2 := func(msg envelope) bool {
-		if msg.Method != AgentMethodInitialize {
-			return false
+
+	peer := acp.NewAgentSideConnectionView(conn, stable)
+	var init initialization
+	handle = func(ctx context.Context, method string, params json.RawMessage) (result any, reqErr *acp.RequestError) {
+		// After the first published initialize the stable handler owns all
+		// request behavior, including repeated initialize.
+		if version, _ := init.route(ctx); method != AgentMethodInitialize || version != 0 {
+			return peer.Handle(ctx, method, params)
 		}
-		version, err := ProtocolVersionFromInitialize(msg.Params)
+		finish, err := init.beginResponse(ctx, 1)
 		if err != nil {
-			return false
+			return nil, err
 		}
-		_, err = SelectProtocolVersion(version)
-		return err == nil
+		defer func() { finish(reqErr) }()
+		return peer.Handle(ctx, method, params)
 	}
-	var msg envelope
-	if json.Unmarshal(frame, &msg) == nil {
-		return selectV2(msg)
+	conn.SetInboundAdmission(init.admit)
+	conn.Start()
+	return NegotiatedAgentConnection{V1: peer}, nil
+}
+
+func selectAgentInitialize(id, params json.RawMessage) (ProtocolVersion, json.RawMessage, *acp.RequestError) {
+	requested, err := ProtocolVersionFromInitialize(params)
+	if err != nil {
+		return 0, id, acp.NewInvalidParams(map[string]any{"error": err.Error()})
 	}
-	// V1 connections can initialize in a batch. If the offered version is
-	// v2, route the intact batch to the SDK's v2 envelope validator.
-	var batch []json.RawMessage
-	if json.Unmarshal(frame, &batch) != nil {
-		return false
-	}
-	for _, entry := range batch {
-		var msg envelope
-		if json.Unmarshal(entry, &msg) == nil && selectV2(msg) {
-			return true
+	switch {
+	case requested == 1:
+		if _, reqErr := decodeParams[acp.InitializeRequest](params); reqErr != nil {
+			return 0, id, reqErr
 		}
+		return 1, id, nil
+	case requested >= ProtocolVersionNumber:
+		if !IsValidRequestID(id) {
+			return 0, nil, acp.NewInvalidRequest(nil)
+		}
+		if _, reqErr := decodeInitializeRequest(params, requested, ProtocolVersionNumber); reqErr != nil {
+			return 0, id, reqErr
+		}
+		return ProtocolVersionNumber, id, nil
+	default:
+		return 0, id, NewUnsupportedProtocolVersion(requested, []ProtocolVersion{1, ProtocolVersionNumber})
 	}
-	return false
 }
