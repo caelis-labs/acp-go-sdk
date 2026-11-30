@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.10.0](https://github.com/caelis-labs/acp-go-sdk/compare/v1.9.1...v1.10.0) (2026-11-30)
+
+
+### Features
+
+* **v2:** compose typed ACP connections with standard negotiation ([0a93bb7](https://github.com/caelis-labs/acp-go-sdk/commit/0a93bb7d10dda7ca02bd37716f88bc4d29175008))
+
 ## [1.9.1](https://github.com/caelis-labs/acp-go-sdk/compare/v1.9.0...v1.9.1) (2026-11-25)
 
 
