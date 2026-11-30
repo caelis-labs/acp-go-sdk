@@ -133,11 +133,11 @@ func TestAgentCommitsOnlyAfterInitializeWrite(t *testing.T) {
 			defer func() { _ = conn.Close() }()
 			peer.conn = conn
 			admissions := make(chan struct{}, 2)
-			conn.SetInboundAdmission(func(ctx context.Context, method string, kind acp.InboundKind, batched bool) *acp.RequestError {
+			conn.SetInboundAdmission(func(ctx context.Context, method string, kind acp.InboundKind) *acp.RequestError {
 				if method == AgentMethodSessionNew {
 					admissions <- struct{}{}
 				}
-				return peer.admit(ctx, method, kind, batched)
+				return peer.admit(ctx, method, kind)
 			})
 			conn.Start()
 			sendLine(t, client, v2InitializeLine)
@@ -252,9 +252,51 @@ func TestClientCommitsAtMatchedResponseBeforeNextFrame(t *testing.T) {
 	}
 }
 
+func TestMixedStableInitializeBatchCommitsBeforeFollowingBatch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	input, client := io.Pipe()
+	defer func() { _ = client.Close() }()
+	writer := controlledHandshakeWriter{ctx: ctx, writes: make(chan observedWrite)}
+	ready := make(chan NegotiatedAgentConnection, 1)
+	go func() {
+		peer, _ := NegotiateAgentStdio(ctx, routedStableAgent{}, &routedExperimentAgent{}, writer, input, acp.ConnectionOptions{})
+		ready <- peer
+	}()
+	sendLine(t, client, `[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}},{"jsonrpc":"2.0","id":2,"method":"_unknown"}]`)
+	first := awaitWrite(t, writer)
+	assertBatch := func(line string, want int) []json.RawMessage {
+		t.Helper()
+		var entries []json.RawMessage
+		if err := json.Unmarshal([]byte(line), &entries); err != nil || len(entries) != want {
+			t.Fatalf("response = %s, want batch of %d entries", line, want)
+		}
+		return entries
+	}
+	entries := assertBatch(first.line, 2)
+	if !strings.Contains(string(entries[0]), `"protocolVersion":1`) {
+		t.Fatal(string(entries[0]))
+	}
+	assertRPCError(t, string(entries[1]), "2", -32600)
+	sendLine(t, client, `[{"jsonrpc":"2.0","id":3,"method":"_unknown"}]`)
+	first.done <- nil
+	next := awaitWrite(t, writer)
+	assertRPCError(t, string(assertBatch(next.line, 1)[0]), "3", -32601)
+	next.done <- nil
+	select {
+	case selected := <-ready:
+		if selected.V1 == nil {
+			t.Fatal("stable route was not selected")
+		}
+		_ = selected.V1.Close()
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
 func TestStableWireParityDirectAndMixed(t *testing.T) {
 	const limit = 192
-	init := `{"jsonrpc":"2.0","id":null,"method":"initialize","params":{"protocolVersion":1}}`
+	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}`
 	// The same batch retains raw null, fractional and large numeric IDs, and
 	// its invalid entry still receives one response in the same response array.
 	batch := `[{"jsonrpc":"2.0","id":1.5,"method":"_unknown"},{"jsonrpc":"2.0","id":9223372036854775808,"method":"_unknown"},{"jsonrpc":"2.0","id":null,"method":"_unknown"},false]`

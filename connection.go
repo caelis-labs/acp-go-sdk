@@ -197,7 +197,7 @@ type afterResponseState struct {
 	mu       sync.Mutex
 	sealed   bool
 	callback func(context.Context) error
-	commit   func(bool)
+	wire     responseWriteHooks
 	reserve  func() error
 }
 
@@ -219,13 +219,13 @@ func (s *afterResponseState) add(callback func(context.Context) error) error {
 	return nil
 }
 
-func (s *afterResponseState) seal() (func(context.Context) error, func(bool)) {
+func (s *afterResponseState) seal() (func(context.Context) error, responseWriteHooks) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sealed = true
 	callback := s.callback
 	s.callback = nil
-	return callback, s.commit
+	return callback, s.wire
 }
 
 type notificationSequenceContextKey struct{}
@@ -245,7 +245,7 @@ type queuedRequest struct {
 }
 
 type responseCompletion struct {
-	commit   func(bool)
+	wire     responseWriteHooks
 	finish   func()
 	callback func(context.Context) error
 }
@@ -261,12 +261,17 @@ type batchReply struct {
 	completions []responseCompletion
 }
 
+type responseWriteHooks struct {
+	before func()
+	after  func(bool)
+}
+
 type queuedWrite struct {
 	ctx        context.Context
 	data       []byte
 	done       chan writeResult
 	beginWrite func() error
-	afterWrite func(bool)
+	wire       responseWriteHooks
 }
 
 type writeResult struct {
@@ -294,21 +299,21 @@ func AfterResponse(ctx context.Context, callback func(context.Context) error) er
 	return state.add(callback)
 }
 
-// OnResponseWritten registers a non-blocking transport callback. It runs on
-// the writer after the entire successful result (or batch) has been written.
-// A failed result or transport write reports false. Use AfterResponse for
-// callbacks that initiate work or perform I/O.
-func OnResponseWritten(ctx context.Context, commit func(bool)) error {
+// OnResponseWrite registers non-blocking writer callbacks for an inbound
+// request. Before runs when the complete response frame is ready to write,
+// including all results of a batch. After reports whether a successful result
+// was written. Use AfterResponse for callbacks that initiate work or I/O.
+func OnResponseWrite(ctx context.Context, before func(), after func(bool)) error {
 	state, ok := ctx.Value(afterResponseContextKey{}).(*afterResponseState)
-	if !ok || commit == nil {
+	if !ok || before == nil || after == nil {
 		return ErrAfterResponseUnavailable
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	if state.sealed || state.commit != nil {
+	if state.sealed || state.wire.after != nil {
 		return ErrAfterResponseUnavailable
 	}
-	state.commit = commit
+	state.wire = responseWriteHooks{before: before, after: after}
 	return nil
 }
 
@@ -332,7 +337,7 @@ type Connection struct {
 	logger       atomic.Pointer[slog.Logger]
 	envelopes    atomic.Pointer[envelopePolicy]
 	preface      *transportPreface
-	admitInbound func(context.Context, string, InboundKind, bool) *RequestError
+	admitInbound func(context.Context, string, InboundKind) *RequestError
 
 	mu       sync.Mutex
 	pending  map[string]*pendingResponse
@@ -402,11 +407,11 @@ func (c *Connection) SetNegotiatedEnvelopePolicy(rejectBatch bool, requestID fun
 	c.envelopes.Store(&envelopePolicy{rejectBatch: rejectBatch, requestID: requestID})
 }
 
-// SetInboundAdmission installs a reader-side admission check. The final
-// argument indicates a batch entry. The check may await connection-local state
-// using the connection context, and must never depend on another inbound frame.
+// SetInboundAdmission installs a reader-side admission check. The check may
+// await connection-local state using the connection context, and must never
+// depend on another inbound frame.
 // Configure it before Start. A rejected notification is ignored.
-func (c *Connection) SetInboundAdmission(admit func(context.Context, string, InboundKind, bool) *RequestError) {
+func (c *Connection) SetInboundAdmission(admit func(context.Context, string, InboundKind) *RequestError) {
 	c.admitInbound = admit
 }
 
@@ -592,9 +597,9 @@ func (c *Connection) dispatchMessage(msg anyMessage, write responseWriter, batch
 	case msg.ID != nil && msg.Method == "":
 		c.handleResponse(&msg, batched)
 	case msg.Method != "" && msg.ID != nil:
-		c.enqueueRequest(msg, write, batched)
+		c.enqueueRequest(msg, write)
 	case msg.Method != "":
-		if c.admitInbound != nil && c.admitInbound(c.ctx, msg.Method, InboundNotification, batched) != nil {
+		if c.admitInbound != nil && c.admitInbound(c.ctx, msg.Method, InboundNotification) != nil {
 			return true
 		}
 		if !c.enqueueNotification(msg) {
@@ -617,7 +622,7 @@ func (c *Connection) sendProtocolError(reqErr *RequestError) {
 	_ = c.sendMessage(c.ctx, anyMessage{ID: &nullID, Error: reqErr})
 }
 
-func (c *Connection) enqueueRequest(msg anyMessage, write responseWriter, batched bool) {
+func (c *Connection) enqueueRequest(msg anyMessage, write responseWriter) {
 	policy := c.envelopes.Load()
 	if (c.opts.AcceptRequestID != nil && !c.opts.AcceptRequestID(*msg.ID)) ||
 		(policy != nil && policy.requestID != nil && !policy.requestID(*msg.ID)) {
@@ -633,7 +638,7 @@ func (c *Connection) enqueueRequest(msg anyMessage, write responseWriter, batche
 	}
 
 	if c.admitInbound != nil {
-		if err := c.admitInbound(c.ctx, msg.Method, InboundRequest, batched); err != nil {
+		if err := c.admitInbound(c.ctx, msg.Method, InboundRequest); err != nil {
 			_ = c.writeResponse(c.ctx, write, anyMessage{ID: msg.ID, Error: err})
 			return
 		}
@@ -850,9 +855,12 @@ func (c *Connection) processWrites() {
 					continue
 				}
 			}
+			if write.wire.before != nil {
+				write.wire.before()
+			}
 			err := c.writeTransportBytes(write.data)
-			if write.afterWrite != nil {
-				write.afterWrite(err == nil)
+			if write.wire.after != nil {
+				write.wire.after(err == nil)
 			}
 			if err != nil {
 				write.done <- writeResult{err: err}
@@ -978,7 +986,7 @@ func (c *Connection) handleInbound(ctx context.Context, req *anyMessage, respons
 		return
 	}
 
-	callback, commit := afterResponse.seal()
+	callback, wire := afterResponse.seal()
 	responseSucceeded := false
 	if reqErr != nil {
 		response.Error = reqErr
@@ -991,9 +999,13 @@ func (c *Connection) handleInbound(ctx context.Context, req *anyMessage, respons
 			responseSucceeded = true
 		}
 	}
-	var afterWrite func(bool)
-	if commit != nil {
-		afterWrite = func(written bool) { commit(responseSucceeded && written) }
+	if commit := wire.after; commit != nil {
+		wire.after = func(written bool) {
+			if write == nil && responseCommitted != nil {
+				responseCommitted()
+			}
+			commit(responseSucceeded && written)
+		}
 	}
 
 	if write != nil {
@@ -1003,20 +1015,20 @@ func (c *Connection) handleInbound(ctx context.Context, req *anyMessage, respons
 			<-c.batchCallbackSlots
 			callback = nil
 		}
-		_ = write(c.ctx, response, responseCompletion{commit: afterWrite, finish: responseCommitted, callback: callback})
+		_ = write(c.ctx, response, responseCompletion{wire: wire, finish: responseCommitted, callback: callback})
 		return
 	}
 	encoded, err := encodeMessage(response)
 	if err != nil {
-		if afterWrite != nil {
-			afterWrite(false)
+		if wire.after != nil {
+			wire.after(false)
 		}
 		return
 	}
-	if err := c.sendEncodedAfterWrite(c.ctx, encoded, afterWrite); err != nil {
+	if err := c.sendEncodedWithHooks(c.ctx, encoded, wire); err != nil {
 		return
 	}
-	if responseCommitted != nil {
+	if wire.after == nil && responseCommitted != nil {
 		responseCommitted()
 	}
 	if responseSucceeded && callback != nil {
@@ -1070,11 +1082,11 @@ func (c *Connection) SendTransportFrame(ctx context.Context, frame TransportFram
 }
 
 func (c *Connection) sendEncoded(ctx context.Context, encoded []byte) error {
-	return c.sendEncodedAfterWrite(ctx, encoded, nil)
+	return c.sendEncodedWithHooks(ctx, encoded, responseWriteHooks{})
 }
 
-func (c *Connection) sendEncodedAfterWrite(ctx context.Context, encoded []byte, afterWrite func(bool)) error {
-	write := queuedWrite{ctx: ctx, data: encoded, done: make(chan writeResult, 1), afterWrite: afterWrite}
+func (c *Connection) sendEncodedWithHooks(ctx context.Context, encoded []byte, wire responseWriteHooks) error {
+	write := queuedWrite{ctx: ctx, data: encoded, done: make(chan writeResult, 1), wire: wire}
 	select {
 	case <-ctx.Done():
 		return context.Cause(ctx)
@@ -1145,7 +1157,7 @@ func (b *batchReply) complete(index int, msg anyMessage, completion responseComp
 	}
 	encoded, err := encodeBatchResponses(b.replies)
 	if err == nil {
-		err = b.c.sendEncodedAfterWrite(b.c.ctx, encoded, b.commit)
+		err = b.c.sendEncodedWithHooks(b.c.ctx, encoded, responseWriteHooks{before: b.beginWrite, after: b.commit})
 	} else {
 		b.commit(false)
 	}
@@ -1172,10 +1184,21 @@ func (b *batchReply) complete(index int, msg anyMessage, completion responseComp
 	return err
 }
 
+func (b *batchReply) beginWrite() {
+	for _, completion := range b.completions {
+		if completion.wire.before != nil {
+			completion.wire.before()
+		}
+	}
+}
+
 func (b *batchReply) commit(written bool) {
 	for _, completion := range b.completions {
-		if completion.commit != nil {
-			completion.commit(written)
+		if completion.wire.after != nil {
+			if completion.finish != nil {
+				completion.finish()
+			}
+			completion.wire.after(written)
 		}
 	}
 }

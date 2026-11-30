@@ -47,36 +47,33 @@ func (s *initialization) beginResponse(ctx context.Context, selected ProtocolVer
 	if err := s.begin(selected); err != nil {
 		return nil, err
 	}
-	if err := acp.OnResponseWritten(ctx, func(success bool) {
+	before := func() {
+		s.mu.Lock()
+		s.responding = make(chan struct{})
+		s.mu.Unlock()
+	}
+	after := func(success bool) {
 		if success {
 			s.finish(selected, nil)
 		} else {
 			s.finish(selected, acp.NewInvalidRequest(nil))
 		}
-	}); err != nil {
+	}
+	if err := acp.OnResponseWrite(ctx, before, after); err != nil {
 		// ProtocolRouter can also be called directly without an SDK transport.
 		return func(err *acp.RequestError) { s.finish(selected, err) }, nil
 	}
-	return func(err *acp.RequestError) {
-		if err == nil {
-			s.mu.Lock()
-			s.responding = make(chan struct{})
-			s.mu.Unlock()
-		}
-	}, nil
+	return func(*acp.RequestError) {}, nil
 }
 
-func (s *initialization) admit(ctx context.Context, method string, kind acp.InboundKind, batched bool) *acp.RequestError {
-	if method == AgentMethodInitialize && kind == acp.InboundRequest {
-		return nil
-	}
+func (s *initialization) admit(ctx context.Context, method string, kind acp.InboundKind) *acp.RequestError {
 	s.mu.Lock()
 	ready, responding := s.selected != 0 && !s.initializing, s.responding
 	s.mu.Unlock()
-	// A reader may see the next frame after the peer has read the response
-	// but before the local Write returns. Wait only for an assembled response.
-	// A sibling in the same batch cannot wait for its own response array.
-	if responding != nil && !batched {
+	// The peer may send its next frame after reading the response but before
+	// the local Write returns. Wait only once the complete frame is ready to
+	// write, so entries in the initialization batch never wait on one another.
+	if responding != nil {
 		select {
 		case <-responding:
 			s.mu.Lock()
@@ -84,6 +81,9 @@ func (s *initialization) admit(ctx context.Context, method string, kind acp.Inbo
 			s.mu.Unlock()
 		case <-ctx.Done():
 		}
+	}
+	if method == AgentMethodInitialize && kind == acp.InboundRequest {
+		return nil
 	}
 	if method == AgentMethodInitialize || !ready {
 		return acp.NewInvalidRequest(map[string]any{"error": "initialize must succeed before other methods"})
