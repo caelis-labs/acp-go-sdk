@@ -36,24 +36,24 @@ func TestNegotiateAgentStdioRoutesTypedSessions(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			server, stream := net.Pipe()
-			defer server.Close()
-			defer stream.Close()
+			defer func() { _ = server.Close() }()
+			defer func() { _ = stream.Close() }()
 			done := make(chan error, 1)
 			go func() {
 				peer, err := NegotiateAgentStdio(ctx, routedStableAgent{}, &routedExperimentAgent{}, server, server, acp.ConnectionOptions{})
 				if err == nil {
 					if peer.V1 != nil {
-						defer peer.V1.Close()
+						defer func() { _ = peer.V1.Close() }()
 						err = peer.V1.Wait(ctx)
 					} else {
-						defer peer.V2.Close()
+						defer func() { _ = peer.V2.Close() }()
 						err = peer.V2.Wait(ctx)
 					}
 				}
 				done <- err
 			}()
 			client := acp.NewConnection(nil, stream, stream)
-			defer client.Close()
+			defer func() { _ = client.Close() }()
 			if offered == 1 {
 				init, err := acp.SendRequest[acp.InitializeResponse](client, ctx, AgentMethodInitialize, acp.InitializeRequest{ProtocolVersion: 1})
 				if err != nil || init.ProtocolVersion != 1 {
