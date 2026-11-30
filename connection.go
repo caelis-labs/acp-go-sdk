@@ -55,9 +55,6 @@ type ConnectionOptions struct {
 	// RejectBatch rejects each inbound JSON array as one invalid request before
 	// dispatching any entries. The default preserves JSON-RPC batch support.
 	RejectBatch bool
-	// RejectBatchWhen adds a connection-local predicate for a negotiated
-	// profile. It runs on the reader and must not block or call the connection.
-	RejectBatchWhen func() bool
 	// AcceptRequestID is an optional profile-specific request ID validator.
 	// False rejects the request with -32600 and a null response ID before
 	// admission or dispatch. It runs on the reader and must not block, panic,
@@ -302,8 +299,9 @@ type Connection struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 
-	nextID atomic.Uint64
-	logger atomic.Pointer[slog.Logger]
+	nextID      atomic.Uint64
+	logger      atomic.Pointer[slog.Logger]
+	rejectBatch atomic.Bool
 
 	mu       sync.Mutex
 	pending  map[string]*pendingResponse
@@ -367,6 +365,12 @@ func (c *Connection) Start() {
 	c.start()
 }
 
+// EnableBatchRejection rejects subsequent inbound JSON-RPC batches. Call it
+// when negotiation selects a version that disallows batch envelopes.
+func (c *Connection) EnableBatchRejection() {
+	c.rejectBatch.Store(true)
+}
+
 func constructConnection(handler MethodHandler, peerInput io.Writer, peerOutput io.Reader, opts ConnectionOptions) (*Connection, error) {
 	if peerInput == nil || peerOutput == nil {
 		return nil, errors.New("acp: peer input and output are required")
@@ -397,6 +401,7 @@ func constructConnection(handler MethodHandler, peerInput io.Writer, peerOutput 
 		batchCallbackQueue:     make(chan func(context.Context) error, normalized.MaxPendingRequests),
 		batchCallbackSlots:     make(chan struct{}, normalized.MaxPendingRequests),
 	}
+	c.rejectBatch.Store(normalized.RejectBatch)
 	if normalized.Logger != nil {
 		c.logger.Store(normalized.Logger)
 	}
@@ -456,7 +461,7 @@ func (c *Connection) receive() {
 		if len(line) == 0 {
 			continue
 		}
-		if line[0] == '[' && (c.opts.RejectBatch || (c.opts.RejectBatchWhen != nil && c.opts.RejectBatchWhen())) && json.Valid(line) {
+		if line[0] == '[' && c.rejectBatch.Load() && json.Valid(line) {
 			c.sendProtocolError(NewInvalidRequest(nil))
 			continue
 		}
