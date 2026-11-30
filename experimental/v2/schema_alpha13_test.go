@@ -165,6 +165,9 @@ func TestAlpha13EntityCancellationConnections(t *testing.T) {
 			defer func() { _ = client.Close() }()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+			if _, err := client.Initialize(ctx, testInitializeRequest()); err != nil {
+				t.Fatal(err)
+			}
 			_, toolErr := client.CancelToolCall(ctx, CancelToolCallRequest{SessionId: "s", ToolCallId: "t"})
 			_, terminalErr := client.CancelTerminal(ctx, CancelTerminalRequest{SessionId: "s", TerminalId: "term"})
 			for _, err := range []error{toolErr, terminalErr} {

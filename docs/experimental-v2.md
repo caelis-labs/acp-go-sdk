@@ -20,6 +20,20 @@ Draft ACP v2 types and helpers live in the isolated `github.com/caelis-labs/acp-
 - Generated stable code in the root `acp` package uses [`schema/schema.json`](../schema/schema.json) only; `schema.unstable.json` and v2 schemas are never merged into the stable package.
 - `experimental/v2` typed dispatch, decoding, and lifecycle have dedicated Go loopback coverage as well as an independent four-direction official TypeScript/Rust interoperability gate (40 draft v2 contract cases and 21 v2 wire receiver probes, plus opt-in unstable MCP-over-ACP probes; see [`interop/README.md`](../interop/README.md)). Passing draft v2 interop does not make `experimental/v2` a stable API.
 
+## Typed connection negotiation
+
+Use `NegotiateAgentStdio` with the stable and experimental Agent implementations
+to serve both versions from one stdio entry point. The first initialize offer
+selects a typed dispatcher for the lifetime of the stream. A stable-only
+installation can continue using the root `NewAgentSideConnection` directly.
+
+A Client which owns its protocol negotiation can bind experimental dispatch
+and requests to its existing SDK `Connection` with
+`NewClientSideConnectionView`. Its connection handler delegates to the view's
+`Handle` after v2 is selected. Applications using separate connections can use
+the original typed constructors. Applications should obtain the negotiated
+version before sending Session requests.
+
 ## Draft v2 protocol semantics covered
 
 - **`session/prompt` and session state updates:** `session/prompt` returns the required `messageId` of the user message inserted into the conversation; the matching user-message update may arrive before or after that response. `running`, `idle`, `requires_action`, and `unknown` are `session/update` states.

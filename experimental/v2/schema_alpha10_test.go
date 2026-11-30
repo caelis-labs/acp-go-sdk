@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,6 +215,14 @@ func TestAlpha10V2RequestIDsOverConnection(t *testing.T) {
 			}
 			_ = b.SetDeadline(time.Now().Add(5 * time.Second))
 			reader := bufio.NewReader(b)
+			if !clientRole {
+				if _, err := fmt.Fprintln(b, `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":2,"info":{"name":"peer","version":"test"}}}`); err != nil {
+					t.Fatal(err)
+				}
+				if frame, err := reader.ReadBytes('\n'); err != nil || !strings.Contains(string(frame), `"result"`) {
+					t.Fatalf("initialize: %s %v", frame, err)
+				}
+			}
 			for _, id := range []string{`null`, `1.5`, `true`, `9223372036854775808`, `"ok"`, `9007199254740993`} {
 				if _, err := fmt.Fprintf(b, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"method\":\"_probe\",\"params\":{}}\n", id); err != nil {
 					t.Fatal(err)

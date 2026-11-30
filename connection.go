@@ -55,6 +55,9 @@ type ConnectionOptions struct {
 	// RejectBatch rejects each inbound JSON array as one invalid request before
 	// dispatching any entries. The default preserves JSON-RPC batch support.
 	RejectBatch bool
+	// RejectBatchWhen adds a connection-local predicate for a negotiated
+	// profile. It runs on the reader and must not block or call the connection.
+	RejectBatchWhen func() bool
 	// AcceptRequestID is an optional profile-specific request ID validator.
 	// False rejects the request with -32600 and a null response ID before
 	// admission or dispatch. It runs on the reader and must not block, panic,
@@ -453,7 +456,7 @@ func (c *Connection) receive() {
 		if len(line) == 0 {
 			continue
 		}
-		if c.opts.RejectBatch && line[0] == '[' && json.Valid(line) {
+		if line[0] == '[' && (c.opts.RejectBatch || (c.opts.RejectBatchWhen != nil && c.opts.RejectBatchWhen())) && json.Valid(line) {
 			c.sendProtocolError(NewInvalidRequest(nil))
 			continue
 		}

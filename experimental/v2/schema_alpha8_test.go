@@ -180,7 +180,7 @@ func TestAlpha8StateNotificationRejectsMalformedState(t *testing.T) {
 	ctx := inboundContext(t, true)
 	for _, state := range []string{``, `,"state":null`, `,"state":123`, `,"state":[]`, `,"state":{}`} {
 		params := json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"state_update"` + state + `}}`)
-		if _, err := client.handle(ctx, ClientMethodSessionUpdate, params); err == nil || err.Code != -32602 {
+		if _, err := client.Handle(ctx, ClientMethodSessionUpdate, params); err == nil || err.Code != -32602 {
 			t.Fatalf("malformed state accepted: %s err=%v", params, err)
 		}
 		if len(receiver.updates) != 0 {

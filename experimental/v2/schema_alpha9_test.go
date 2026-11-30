@@ -306,6 +306,9 @@ func TestAlpha9PromptAckAndMessageUpsertsDoNotFinishActivity(t *testing.T) {
 	defer func() { _ = client.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if _, err := client.Initialize(ctx, testInitializeRequest()); err != nil {
+		t.Fatal(err)
+	}
 	ack, err := client.Prompt(ctx, PromptRequest{SessionId: "s", Prompt: []ContentBlock{TextBlock("prompt")}})
 	if err != nil || ack.MessageId != "accepted" {
 		t.Fatalf("insertion ack: %+v %v", ack, err)

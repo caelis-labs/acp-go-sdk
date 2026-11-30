@@ -60,13 +60,20 @@ func NewClientSideConnection(client Client, peerInput io.Writer, peerOutput io.R
 func NewClientSideConnectionWithOptions(client Client, peerInput io.Writer, peerOutput io.Reader, opts acp.ConnectionOptions) (*ClientSideConnection, error) {
 	opts = protocolConnectionOptions(opts)
 	csc := &ClientSideConnection{client: client}
-	conn, err := acp.NewUnstartedConnection(csc.handle, peerInput, peerOutput, opts)
+	conn, err := acp.NewUnstartedConnection(csc.Handle, peerInput, peerOutput, opts)
 	if err != nil {
 		return nil, err
 	}
 	csc.conn = conn
 	conn.Start()
 	return csc, nil
+}
+
+// NewClientSideConnectionView binds the v2 Client dispatcher and outbound methods
+// to an existing connection. The connection owner selects the protocol and
+// routes v2 methods to Handle.
+func NewClientSideConnectionView(conn *acp.Connection, client Client) *ClientSideConnection {
+	return &ClientSideConnection{conn: conn, client: client}
 }
 
 func (c *AgentSideConnection) Done() <-chan struct{} { return c.conn.Done() }
@@ -131,6 +138,20 @@ func (c *ClientSideConnection) Prompt(ctx context.Context, params PromptRequest)
 	return acp.SendRequest[PromptResponse](c.conn, ctx, AgentMethodSessionPrompt, params)
 }
 
+// PreparePrompt validates a prompt and separates transport dispatch from
+// waiting for its insertion response. The caller owns the resulting request.
+func (c *ClientSideConnection) PreparePrompt(params PromptRequest) (*acp.PreparedRequest[PromptResponse], error) {
+	if err := params.Validate(); err != nil {
+		return nil, acp.NewInvalidParams(map[string]any{"error": err.Error()})
+	}
+	return acp.PrepareRequest[PromptResponse](c.conn, AgentMethodSessionPrompt, params)
+}
+
+// ResumeSessionWithResponseHook runs hook in the ordered response stream.
+func (c *ClientSideConnection) ResumeSessionWithResponseHook(ctx context.Context, params ResumeSessionRequest, hook func(context.Context, ResumeSessionResponse) error) (ResumeSessionResponse, error) {
+	return acp.SendRequestWithResponseHook(c.conn, ctx, AgentMethodSessionResume, params, hook)
+}
+
 func (c *ClientSideConnection) CancelToolCall(ctx context.Context, params CancelToolCallRequest) (CancelToolCallResponse, error) {
 	return acp.SendRequest[CancelToolCallResponse](c.conn, ctx, AgentMethodToolCallCancel, params)
 }
@@ -172,7 +193,9 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return nil, err
 	}
 	if method != AgentMethodInitialize {
-		_, _ = a.route(ctx)
+		if selected, pending := a.route(ctx); selected == 0 || pending {
+			return nil, acp.NewInvalidRequest(map[string]any{"error": "initialize must succeed before other methods"})
+		}
 	}
 	switch method {
 	case AgentMethodInitialize:
@@ -368,7 +391,8 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 	}
 }
 
-func (c *ClientSideConnection) handle(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+// Handle dispatches an inbound v2 Client method.
+func (c *ClientSideConnection) Handle(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
 	if err := validateRequestID(ctx); err != nil {
 		return nil, err
 	}

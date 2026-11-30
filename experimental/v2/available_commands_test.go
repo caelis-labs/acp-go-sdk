@@ -124,6 +124,10 @@ type commandsAgent struct {
 	commands []AvailableCommand
 }
 
+func (commandsAgent) Initialize(ctx context.Context, req InitializeRequest) (InitializeResponse, error) {
+	return (&alpha9Agent{}).Initialize(ctx, req)
+}
+
 func (a commandsAgent) NewSession(context.Context, NewSessionRequest) (NewSessionResponse, error) {
 	return NewSessionResponse{SessionId: "s", AvailableCommands: a.commands}, nil
 }
@@ -162,6 +166,9 @@ func TestV2InitialCommandsAndReplacementNotifications(t *testing.T) {
 			defer func() { _ = client.Close() }()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+			if _, err := client.Initialize(ctx, testInitializeRequest()); err != nil {
+				t.Fatal(err)
+			}
 			var commands []AvailableCommand
 			if method == "new" {
 				response, err := client.NewSession(ctx, NewSessionRequest{Cwd: "/tmp"})

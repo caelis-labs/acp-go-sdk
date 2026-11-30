@@ -22,7 +22,7 @@ type initialization struct {
 func (s *initialization) begin(selected ProtocolVersion) *acp.RequestError {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.initializing || (s.initialized && s.selected == 0) || (s.selected != 0 && (s.selected != 2 || selected != s.selected || s.otherRequest)) {
+	if s.initializing || (s.selected != 0 && (s.selected != 2 || selected != s.selected || s.otherRequest)) {
 		return acp.NewInvalidRequest(map[string]any{"error": "initialize is not allowed in the current connection state"})
 	}
 	s.initialized = true

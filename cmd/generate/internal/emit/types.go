@@ -1960,7 +1960,13 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 													Return(Qual("errors", "New").Call(Lit("invalid variant payload"))),
 												)
 											}
-											required.Var().Id("value").Add(jenTypeFor(property))
+											// The leaf decoder applies the v2 schema's item recovery.
+											// Probe the required array shape without rejecting its recoverable entries.
+											valueType := jenTypeFor(property)
+											if schema.Version == 2 && property.DeserializeSkipInvalidItems && ir.PrimaryType(property) == "array" {
+												valueType = Index().Qual("encoding/json", "RawMessage")
+											}
+											required.Var().Id("value").Add(valueType)
 											required.If(Qual("encoding/json", "Unmarshal").Call(Id("raw"), Op("&").Id("value")).Op("!=").Nil()).Block(
 												Return(Qual("errors", "New").Call(Lit("invalid variant payload"))),
 											)
