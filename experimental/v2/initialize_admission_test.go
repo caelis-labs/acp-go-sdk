@@ -180,3 +180,43 @@ func TestClientNegotiationValidatesBeforePublishing(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentLateInitializeRejectsBeforeParsingParams(t *testing.T) {
+	server, client := net.Pipe()
+	defer func() { _ = server.Close(); _ = client.Close() }()
+	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
+	app := &repeatAgent{}
+	peer, err := NewAgentSideConnection(app, server, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = peer.Close() }()
+	reader := bufio.NewReader(client)
+	cases := []struct {
+		params string
+		code   int
+	}{
+		{`{"protocolVersion":1}`, -32022},
+		{`{"protocolVersion":2}`, -32602},
+		{`{"protocolVersion":"2"}`, -32602},
+	}
+	for i, tc := range cases {
+		sendLine(t, client, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"initialize","params":%s}`, i+10, tc.params))
+		checkRPCError(t, reader, fmt.Sprint(i+10), tc.code)
+	}
+	sendLine(t, client, v2InitializeLine)
+	if line := readLine(t, reader); !strings.Contains(line, `"protocolVersion":2`) {
+		t.Fatal(line)
+	}
+	sendLine(t, client, `{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/tmp"}}`)
+	if line := readLine(t, reader); !strings.Contains(line, `"sessionId":"v2"`) {
+		t.Fatal(line)
+	}
+	for i, tc := range cases {
+		sendLine(t, client, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"initialize","params":%s}`, i+20, tc.params))
+		checkRPCError(t, reader, fmt.Sprint(i+20), -32600)
+	}
+	if app.initializes.Load() != 1 {
+		t.Fatalf("initialize calls = %d", app.initializes.Load())
+	}
+}

@@ -47,11 +47,18 @@ func TestAlpha9EmptyRequestsAndVersionNegotiation(t *testing.T) {
 				t.Fatalf("%s(%s): %v", method, params, err)
 			}
 		}
-		for _, method := range []string{AgentMethodInitialize, AgentMethodSessionNew, AgentMethodSessionPrompt} {
-			_, err := acp.SendRequest[json.RawMessage](peer, ctx, method, params)
+		for _, tc := range []struct {
+			method string
+			code   int
+		}{
+			{AgentMethodInitialize, -32600}, // A preceding Session request closed the repeat window.
+			{AgentMethodSessionNew, -32602},
+			{AgentMethodSessionPrompt, -32602},
+		} {
+			_, err := acp.SendRequest[json.RawMessage](peer, ctx, tc.method, params)
 			var reqErr *acp.RequestError
-			if !errors.As(err, &reqErr) || reqErr.Code != -32602 {
-				t.Fatalf("%s(%s): %v, want invalid params", method, params, err)
+			if !errors.As(err, &reqErr) || reqErr.Code != tc.code {
+				t.Fatalf("%s(%v): %v, want code %d", tc.method, params, err, tc.code)
 			}
 		}
 	}

@@ -56,7 +56,9 @@ type routedInitialize struct {
 // Admit reserves initialization or closes the repeat window in reader order.
 // Install it on the same connection that invokes Handle.
 func (r *ProtocolRouter) Admit(ctx context.Context, method string, params json.RawMessage, kind acp.InboundKind) (context.Context, *acp.RequestError) {
-	r.awaitResponse(ctx)
+	if err := r.awaitResponse(ctx); err != nil {
+		return ctx, toRequestError(err)
+	}
 	if method != AgentMethodInitialize {
 		selected, err := r.admitFollowing(kind)
 		if err != nil {
@@ -113,7 +115,9 @@ func (r *ProtocolRouter) Handle(ctx context.Context, method string, params json.
 	if kind != acp.InboundRequest {
 		return nil, acp.NewMethodNotFound(method)
 	}
-	r.awaitResponse(ctx)
+	if err := r.awaitResponse(ctx); err != nil {
+		return nil, toRequestError(err)
+	}
 	init, err := r.prepareInitialize(ctx, params)
 	if err != nil {
 		return nil, err
@@ -128,6 +132,9 @@ func (r *ProtocolRouter) Handle(ctx context.Context, method string, params json.
 }
 
 func (r *ProtocolRouter) prepareInitialize(ctx context.Context, params json.RawMessage) (routedInitialize, *acp.RequestError) {
+	if err := r.checkRepeatWindow(); err != nil {
+		return routedInitialize{}, err
+	}
 	requested, err := ProtocolVersionFromInitialize(params)
 	if err != nil {
 		return routedInitialize{}, acp.NewInvalidParams(map[string]any{"error": err.Error()})

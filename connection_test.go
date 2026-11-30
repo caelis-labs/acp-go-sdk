@@ -1005,3 +1005,75 @@ func TestWrappedRequestErrorSurvivesErrorsAs(t *testing.T) {
 		t.Fatalf("RequestError = %#v, want %#v", requestErr, want)
 	}
 }
+
+type failingResponseWriter struct {
+	ctx     context.Context
+	started chan struct{}
+	release chan struct{}
+	err     error
+}
+
+func (w failingResponseWriter) Write([]byte) (int, error) {
+	close(w.started)
+	select {
+	case <-w.release:
+		return 0, w.err
+	case <-w.ctx.Done():
+		return 0, w.ctx.Err()
+	}
+}
+
+func TestResponseWriteFailureClosesBeforeCompletion(t *testing.T) {
+	ctx, cancel := waitContext(t)
+	defer cancel()
+	reader, peer := io.Pipe()
+	defer func() { _ = peer.Close() }()
+	failure := errors.New("response write failed")
+	writer := failingResponseWriter{ctx: ctx, started: make(chan struct{}), release: make(chan struct{}), err: failure}
+	completion := make(chan error, 1)
+	var conn *Connection
+	handler := func(ctx context.Context, _ string, _ json.RawMessage) (any, *RequestError) {
+		if err := OnResponseWrite(ctx, func() {}, func(success bool) {
+			if success {
+				completion <- errors.New("failed write committed")
+				return
+			}
+			select {
+			case <-conn.Done():
+				completion <- conn.Err()
+			default:
+				completion <- errors.New("completion ran before connection shutdown")
+			}
+		}); err != nil {
+			return nil, NewInternalError(err.Error())
+		}
+		return struct{}{}, nil
+	}
+	var err error
+	conn, err = NewUnstartedConnection(handler, writer, reader, testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	conn.Start()
+	if _, err := io.WriteString(peer, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-writer.started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	close(writer.release)
+	select {
+	case err := <-completion:
+		if !errors.Is(err, failure) {
+			t.Fatalf("completion observed %v, want %v", err, failure)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := conn.Wait(ctx); !errors.Is(err, failure) {
+		t.Fatalf("Wait: %v", err)
+	}
+}

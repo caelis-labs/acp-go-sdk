@@ -888,15 +888,18 @@ func (c *Connection) processWrites() {
 				write.wire.before()
 			}
 			err := c.writeTransportBytes(write.data)
+			if err != nil {
+				// A callback may release inbound admission. Cancel the
+				// connection before waking it after a failed frame write.
+				c.shutdown(err)
+			}
 			if write.wire.after != nil {
 				write.wire.after(err == nil)
 			}
+			write.done <- writeResult{err: err}
 			if err != nil {
-				write.done <- writeResult{err: err}
-				c.shutdown(err)
 				return
 			}
-			write.done <- writeResult{}
 		}
 	}
 }

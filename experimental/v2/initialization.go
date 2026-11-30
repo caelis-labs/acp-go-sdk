@@ -59,7 +59,7 @@ func (s *initialization) beginResponse(ctx context.Context, selected ProtocolVer
 	return func(*acp.RequestError) {}, nil
 }
 
-func (s *initialization) awaitResponse(ctx context.Context) {
+func (s *initialization) awaitResponse(ctx context.Context) error {
 	s.mu.Lock()
 	responding := s.responding
 	s.mu.Unlock()
@@ -72,6 +72,18 @@ func (s *initialization) awaitResponse(ctx context.Context) {
 		case <-ctx.Done():
 		}
 	}
+	// The barrier and cancellation may both be ready after a failed write.
+	return context.Cause(ctx)
+}
+
+// checkRepeatWindow checks phase before inspecting initialize parameters.
+func (s *initialization) checkRepeatWindow() *acp.RequestError {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.selected == ProtocolVersionNumber && s.otherRequest {
+		return acp.NewInvalidRequest(map[string]any{"error": "initialize cannot be repeated after another request"})
+	}
+	return nil
 }
 
 // admitFollowing closes the repeat window in arrival order. Requests refused
@@ -95,7 +107,9 @@ func (s *initialization) selectedVersion() ProtocolVersion {
 }
 
 func (s *initialization) admitStable(ctx context.Context, method string, _ json.RawMessage, kind acp.InboundKind) (context.Context, *acp.RequestError) {
-	s.awaitResponse(ctx)
+	if err := s.awaitResponse(ctx); err != nil {
+		return ctx, toRequestError(err)
+	}
 	if method == AgentMethodInitialize {
 		if kind == acp.InboundRequest {
 			return ctx, nil
@@ -163,7 +177,9 @@ func normalizeInitialize(params json.RawMessage, requested, selected ProtocolVer
 type initializeRequestKey struct{}
 
 func (a *AgentSideConnection) admit(ctx context.Context, method string, params json.RawMessage, kind acp.InboundKind) (context.Context, *acp.RequestError) {
-	a.awaitResponse(ctx)
+	if err := a.awaitResponse(ctx); err != nil {
+		return ctx, toRequestError(err)
+	}
 	if method != AgentMethodInitialize {
 		_, err := a.admitFollowing(kind)
 		return ctx, err
@@ -171,8 +187,10 @@ func (a *AgentSideConnection) admit(ctx context.Context, method string, params j
 	if kind != acp.InboundRequest {
 		return ctx, acp.NewMethodNotFound(method)
 	}
-	// Read the version first so unsupported offers are rejected before
-	// version-specific fields are interpreted.
+	if err := a.checkRepeatWindow(); err != nil {
+		return ctx, err
+	}
+	// Report an unsupported offer before decoding profile-specific fields.
 	requested, err := ProtocolVersionFromInitialize(params)
 	if err != nil {
 		return ctx, acp.NewInvalidParams(map[string]any{"error": err.Error()})
