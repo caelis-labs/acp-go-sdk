@@ -211,7 +211,7 @@ go run ./example/client -agent /path/to/acp-agent -- --acp
 |---|---|---|---|---|
 | **ACP v1 稳定 Schema**（线协议 `1`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.35.0` | `065b5795` | [`schema/lock.json`](schema/lock.json)（`schema.json` SHA256 `d3ddaefb...`） |
 | **ACP v2 草案 Schema**（`experimental/v2`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.4` | `840484ff` | [`schema/v2/lock.json`](schema/v2/lock.json)（`schema.json` SHA256 `86dae71c...`） |
-| **官方 TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.12.0`（`@agentclientprotocol/sdk`） | `6b84c6da` | [`interop/versions.json`](interop/versions.json) |
+| **官方 TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.12.1`（`@agentclientprotocol/sdk`） | `89a878b2` | [`interop/versions.json`](interop/versions.json) |
 | **官方 Rust SDK** | [`agentclientprotocol/rust-sdk`](https://github.com/agentclientprotocol/rust-sdk) | `v5.6.1`（`agent-client-protocol`，Rust `1.88.0`） | `4656755a` | [`interop/versions.json`](interop/versions.json) |
 <!-- upstream-pins:zh-CN:end -->
 

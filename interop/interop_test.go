@@ -161,10 +161,10 @@ func TestDependencyLocks(t *testing.T) {
 	readJSON(t, filepath.Join(repositoryRoot, "interop", "versions.json"), &locked)
 	if locked.TypeScript.Package != "@agentclientprotocol/sdk" ||
 		locked.TypeScript.Repository != "https://github.com/agentclientprotocol/typescript-sdk" ||
-		locked.TypeScript.Version != "2.12.0" ||
-		locked.TypeScript.Tag != "v2.12.0" ||
-		locked.TypeScript.Commit != "6b84c6da9430a1e4aba9c87c0b45f8b43a6aea9a" ||
-		locked.TypeScript.Integrity != "sha512-nSkamfY4Lw9/AVBU5G5V9p82ScXhANDMBybQwcPH/9+euUtZm04/VFUMaLj4gLFEXxQEy+QP1VQiKgSRbYVIPg==" {
+		locked.TypeScript.Version != "2.12.1" ||
+		locked.TypeScript.Tag != "v2.12.1" ||
+		locked.TypeScript.Commit != "89a878b2319725fba8542b10e37d42c08d86a824" ||
+		locked.TypeScript.Integrity != "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg==" {
 		t.Fatalf("unexpected TypeScript lock: %+v", locked.TypeScript)
 	}
 	if locked.Rust.Package != "agent-client-protocol" ||

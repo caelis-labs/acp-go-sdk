@@ -65,7 +65,7 @@ notifications after a prompt response so both legal response/update orderings
 are exercised. The extensions `_interop/inspect` and `_interop/flush` exist only
 in these test agents and never enter generated ACP objects or the stable API.
 
-TypeScript 2.12.0 uses its default v1 entrypoint and, separately,
+TypeScript 2.12.1 uses its default v1 entrypoint and, separately,
 `@agentclientprotocol/sdk/experimental/v2`. Rust 5.6.1 explicitly uses `.v1()`
 and `.v2()`, with `unstable_protocol_v2` and `unstable_mcp_over_acp` enabled in
 the peer dependency. The core tests keep their existing capabilities. SDK package
