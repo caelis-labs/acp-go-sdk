@@ -42,7 +42,7 @@ flowchart LR
 
 <!-- x-release-please-start-version -->
 ```bash
-go get github.com/caelis-labs/acp-go-sdk@v1.10.0
+go get github.com/caelis-labs/acp-go-sdk@v1.11.0
 ```
 <!-- x-release-please-end -->
 
