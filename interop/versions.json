@@ -2,18 +2,18 @@
   "typescript": {
     "package": "@agentclientprotocol/sdk",
     "repository": "https://github.com/agentclientprotocol/typescript-sdk",
-    "version": "2.12.1",
-    "tag": "v2.12.1",
-    "commit": "89a878b2319725fba8542b10e37d42c08d86a824",
-    "integrity": "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg=="
+    "version": "2.13.2",
+    "tag": "v2.13.2",
+    "commit": "15094d056afa83d68ad3731cdaba7b9965962d3b",
+    "integrity": "sha512-In+QiV+B2u5O4vC1TVTxRojsy+aFI8wdFJOUC7x9n2MdUzpRv6G2mR1O8kxAYhoIChVyTrrfTbi/cCcumWgqSQ=="
   },
   "rust": {
     "package": "agent-client-protocol",
     "repository": "https://github.com/agentclientprotocol/rust-sdk",
-    "version": "5.6.1",
-    "tag": "v5.6.1",
-    "commit": "4656755a625c6747ecde84b3358a0a9e8af9f9b0",
-    "checksum": "e2889673b9bc92e57857cb780f5431b684840c78a95a8edaa4afc00293d10dda",
+    "version": "5.7.0",
+    "tag": "v5.7.0",
+    "commit": "1e6f090ed714158e0cdda63eb3f01a6362c69f0b",
+    "checksum": "2c4dfa7e2d3e5f1fe28b43dcf5f14c2df1d8117aab9cf126e477d5a66459b04c",
     "toolchain": "1.88.0"
   }
 }

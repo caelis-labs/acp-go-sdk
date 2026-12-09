@@ -172,6 +172,16 @@ func (c *ClientSideConnection) LogoutAuth(ctx context.Context, params LogoutAuth
 	return acp.SendRequest[LogoutAuthResponse](c.conn, ctx, AgentMethodAuthLogout, params)
 }
 
+// AuthStatus queries an Agent that advertised auth.status during initialization.
+func (c *ClientSideConnection) AuthStatus(ctx context.Context, params AuthStatusRequest) (AuthStatusResponse, error) {
+	return acp.SendRequest[AuthStatusResponse](c.conn, ctx, AgentMethodAuthStatus, params)
+}
+
+// AuthStatusUpdate sends the connection-wide status after initialization when the Agent advertised auth.status.
+func (c *AgentSideConnection) AuthStatusUpdate(ctx context.Context, params AuthStatusUpdateNotification) error {
+	return c.conn.SendNotification(ctx, ClientMethodAuthStatusUpdate, params)
+}
+
 func (c *ClientSideConnection) DeleteSession(ctx context.Context, params DeleteSessionRequest) (DeleteSessionResponse, error) {
 	return acp.SendRequest[DeleteSessionResponse](c.conn, ctx, AgentMethodSessionDelete, params)
 }
@@ -364,6 +374,23 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 			return nil, toRequestError(err)
 		}
 		return resp, nil
+	case AgentMethodAuthStatus:
+		if err := requireInboundKind(ctx, acp.InboundRequest, method); err != nil {
+			return nil, err
+		}
+		req, reqErr := decodeParams[AuthStatusRequest](params)
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		status, ok := a.agent.(AgentAuthStatus)
+		if !ok {
+			return nil, acp.NewMethodNotFound(method)
+		}
+		resp, err := status.AuthStatus(ctx, req)
+		if err != nil {
+			return nil, toRequestError(err)
+		}
+		return resp, nil
 	case AgentMethodSessionSetConfigOption:
 		if err := requireInboundKind(ctx, acp.InboundRequest, method); err != nil {
 			return nil, err
@@ -392,6 +419,22 @@ func (c *ClientSideConnection) Handle(ctx context.Context, method string, params
 		return nil, err
 	}
 	switch method {
+	case ClientMethodAuthStatusUpdate:
+		if err := requireInboundKind(ctx, acp.InboundNotification, method); err != nil {
+			return nil, err
+		}
+		req, reqErr := decodeParams[AuthStatusUpdateNotification](params)
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		status, ok := c.client.(ClientAuthStatusUpdate)
+		if !ok {
+			return nil, acp.NewMethodNotFound(method)
+		}
+		if err := status.AuthStatusUpdate(ctx, req); err != nil {
+			return nil, toRequestError(err)
+		}
+		return nil, nil
 	case ClientMethodSessionUpdate:
 		if err := requireInboundKind(ctx, acp.InboundNotification, method); err != nil {
 			return nil, err

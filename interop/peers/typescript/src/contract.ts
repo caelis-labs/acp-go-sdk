@@ -51,6 +51,11 @@ class Engine {
   loggedIn = false;
   config = false;
   model = "";
+  authStatus() {
+    return this.loggedIn
+      ? { state: "authenticated", accounts: [{ label: "Fixture", active: true }], _meta: { fixture: true } }
+      : { state: "unauthenticated" };
+  }
   reject(): never {
     throw sdk.RequestError.invalidParams("contract fixture rejected request");
   }
@@ -66,6 +71,21 @@ class Engine {
     )
       this.reject();
     if (method === "initialize") {
+      if (profile === "auth-status") {
+        const capabilities = { auth: { status: {} } };
+        return version === 1
+          ? done({
+              protocolVersion: 1,
+              agentCapabilities: capabilities,
+              authMethods: [{ id: "fixture", name: "Fixture" }],
+            })
+          : done({
+              protocolVersion: 2,
+              info: { name: "typescript-contract", version: "1" },
+              capabilities,
+              authMethods: [{ type: "agent", methodId: "fixture", name: "Fixture" }],
+            });
+      }
       const caps: J = {};
       if (profile === "null") caps.systemPrompt = null;
       else if (profile === "append") caps.systemPrompt = {};
@@ -101,10 +121,15 @@ class Engine {
       this.pending = [];
       return done({}, updates);
     }
-    if (method === "auth/login") {
+    if (method === "auth/status") {
+      if (profile !== "auth-status") throw sdk.RequestError.methodNotFound(method);
+      return done(this.authStatus());
+    }
+    if (method === "authenticate" || method === "auth/login") {
       if (p.methodId !== "fixture") this.reject();
+      const changed = !this.loggedIn;
       this.loggedIn = true;
-      return done();
+      return done({}, changed && profile === "auth-status" ? [this.authStatus()] : []);
     }
     if (method === "auth/logout") {
       this.loggedIn = false;
@@ -325,6 +350,7 @@ class Engine {
 }
 const methods = [
   "initialize",
+  "auth/status",
   "session/new",
   "session/resume",
   "session/list",
@@ -332,7 +358,7 @@ const methods = [
   "_interop/inspect",
   "_interop/flush",
   ...(version === 1
-    ? ["session/load"]
+    ? ["session/load", "authenticate"]
     : [
         "session/close",
         "session/delete",
@@ -382,6 +408,10 @@ async function main() {
         }
         const r = e.handle(method, ctx.params);
         for (const update of r.updates) {
+          if (method === "authenticate" || method === "auth/login") {
+            await ctx.client.notify("auth/status_update", update);
+            continue;
+          }
           await ctx.client.notify("session/update", {
             sessionId: ctx.params.sessionId,
             update,
@@ -439,6 +469,9 @@ async function main() {
     .client({ name: "typescript-contract" })
     .onNotification("session/update", (ctx: J) => {
       updates.push(ctx.params.update);
+    })
+    .onNotification("auth/status_update", (ctx: J) => {
+      updates.push(ctx.params);
     });
   for (const method of new Set(
     reverse.filter((r: J) => !r.notify).map((r: J) => r.method),

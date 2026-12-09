@@ -10,6 +10,25 @@ import (
 
 func (c *ClientSideConnection) handle(ctx context.Context, method string, params json.RawMessage) (any, *RequestError) {
 	switch method {
+	case ClientMethodAuthStatusUpdate:
+		if requestErr := requireInboundKind(ctx, InboundNotification, method); requestErr != nil {
+			return nil, requestErr
+		}
+		var p AuthStatusUpdateNotification
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		if err := p.Validate(); err != nil {
+			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		status, ok := c.client.(ClientAuthStatusUpdate)
+		if !ok {
+			return nil, NewMethodNotFound(method)
+		}
+		if err := status.AuthStatusUpdate(ctx, p); err != nil {
+			return nil, toReqErr(err)
+		}
+		return nil, nil
 	case ClientMethodElicitationComplete:
 		if requestErr := requireInboundKind(ctx, InboundNotification, method); requestErr != nil {
 			return nil, requestErr
@@ -250,6 +269,12 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 	default:
 		return nil, NewMethodNotFound(method)
 	}
+}
+
+// AuthStatus queries an Agent that advertised auth.status during initialization.
+func (c *ClientSideConnection) AuthStatus(ctx context.Context, params AuthStatusRequest) (AuthStatusResponse, error) {
+	resp, err := SendRequest[AuthStatusResponse](c.conn, ctx, AgentMethodAuthStatus, params)
+	return resp, err
 }
 func (c *ClientSideConnection) Authenticate(ctx context.Context, params AuthenticateRequest) (AuthenticateResponse, error) {
 	resp, err := SendRequest[AuthenticateResponse](c.conn, ctx, AgentMethodAuthenticate, params)

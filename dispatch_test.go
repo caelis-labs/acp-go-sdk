@@ -328,3 +328,70 @@ func TestClientDispatchRejectsWrongDirectionBeforeCallbacks(t *testing.T) {
 
 var _ AgentSessionCloser = (*directionAgent)(nil)
 var _ Client = (*directionClient)(nil)
+
+type authStatusTestAgent struct{ minimalAgent }
+
+func (authStatusTestAgent) AuthStatus(context.Context, AuthStatusRequest) (AuthStatusResponse, error) {
+	return AuthStatusResponse{State: AuthStateNotRequired}, nil
+}
+
+func (authStatusTestAgent) Initialize(context.Context, InitializeRequest) (InitializeResponse, error) {
+	return InitializeResponse{ProtocolVersion: WireProtocolVersion, AgentCapabilities: AgentCapabilities{
+		Auth: AgentAuthCapabilities{Status: &AuthStatusCapabilities{}},
+	}}, nil
+}
+
+type authStatusTestClient struct {
+	directionClient
+	updates chan AuthStatusUpdateNotification
+}
+
+func (c *authStatusTestClient) AuthStatusUpdate(ctx context.Context, update AuthStatusUpdateNotification) error {
+	select {
+	case c.updates <- update:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestAuthStatusConnection(t *testing.T) {
+	a, b := net.Pipe()
+	agent := NewAgentSideConnection(authStatusTestAgent{}, a, a)
+	t.Cleanup(func() { _ = agent.Close() })
+	receiver := &authStatusTestClient{updates: make(chan AuthStatusUpdateNotification, 1)}
+	client := NewClientSideConnection(receiver, b, b)
+	t.Cleanup(func() { _ = client.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+	defer cancel()
+	reply, err := client.Initialize(ctx, InitializeRequest{ProtocolVersion: WireProtocolVersion})
+	if err != nil || reply.AgentCapabilities.Auth.Status == nil {
+		t.Fatalf("initialize: %+v %v", reply, err)
+	}
+	status, err := client.AuthStatus(ctx, AuthStatusRequest{})
+	if err != nil || status.State != AuthStateNotRequired {
+		t.Fatalf("auth status: %+v %v", status, err)
+	}
+	if err := agent.AuthStatusUpdate(ctx, AuthStatusUpdateNotification{State: AuthStateUnauthenticated}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-receiver.updates:
+		if got.State != AuthStateUnauthenticated {
+			t.Fatalf("auth update: %+v", got)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	unsupported := &AgentSideConnection{agent: minimalAgent{}}
+	if _, err := unsupported.handle(testInboundContext(InboundRequest, nil), AgentMethodAuthStatus, nil); err == nil || err.Code != -32601 {
+		t.Fatalf("unsupported query: %v", err)
+	}
+	if _, err := agent.handle(testInboundContext(InboundNotification, nil), AgentMethodAuthStatus, nil); err == nil || err.Code != -32601 {
+		t.Fatalf("query sent as notification: %v", err)
+	}
+	if _, err := client.handle(testInboundContext(InboundRequest, nil), ClientMethodAuthStatusUpdate, nil); err == nil || err.Code != -32601 {
+		t.Fatalf("update sent as request: %v", err)
+	}
+}

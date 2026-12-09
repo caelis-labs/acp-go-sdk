@@ -50,6 +50,8 @@ func jAgentAssert(binding ir.MethodBinding, methodName, paramType, respType stri
 		return jNamedAssert(Id("a").Dot("agent"), "authenticator", "AgentAuthenticator")
 	case ir.BindAgentLogout:
 		return jNamedAssert(Id("a").Dot("agent"), "logout", "AgentLogout")
+	case ir.BindAgentAuthStatus:
+		return jNamedAssert(Id("a").Dot("agent"), "status", "AgentAuthStatus")
 	case ir.BindAgentLoader:
 		return jNamedAssert(Id("a").Dot("agent"), "loader", "AgentLoader")
 	case ir.BindAgentSessionCloser:
@@ -82,6 +84,8 @@ func jClientAssert(binding ir.MethodBinding, methodName, paramType, respType str
 		return jNamedAssert(Id("c").Dot("client"), "elicitor", "ClientElicitation")
 	case ir.BindClientElicitationCompletion:
 		return jNamedAssert(Id("c").Dot("client"), "completion", "ClientElicitationCompletion")
+	case ir.BindClientAuthStatusUpdate:
+		return jNamedAssert(Id("c").Dot("client"), "status", "ClientAuthStatusUpdate")
 	case ir.BindClientExperimental:
 		return jSingleMethodAssert(Id("c").Dot("client"), "exp", methodName, paramType, respType, hasResponse)
 	case ir.BindClientTerminal:

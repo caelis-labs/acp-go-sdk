@@ -20,6 +20,7 @@ const (
 	BindAgent
 	BindAgentAuthenticator
 	BindAgentLogout
+	BindAgentAuthStatus
 	BindAgentLoader
 	BindAgentSessionCloser
 	BindAgentSessionDeleter
@@ -36,6 +37,7 @@ const (
 	BindClientFileWriter
 	BindClientElicitation
 	BindClientElicitationCompletion
+	BindClientAuthStatusUpdate
 	BindClientExperimental
 	BindClientTerminal
 )
@@ -196,6 +198,8 @@ func classifyBinding(schema *load.Schema, mi *MethodInfo) MethodBinding {
 			return BindAgentAuthenticator
 		case "logout":
 			return BindAgentLogout
+		case "auth/status":
+			return BindAgentAuthStatus
 		case "session/load":
 			return BindAgentLoader
 		case "session/close":
@@ -226,6 +230,8 @@ func classifyBinding(schema *load.Schema, mi *MethodInfo) MethodBinding {
 			return BindClientElicitation
 		case "elicitation/complete":
 			return BindClientElicitationCompletion
+		case "auth/status_update":
+			return BindClientAuthStatusUpdate
 		case "terminal/create", "terminal/output", "terminal/release", "terminal/wait_for_exit", "terminal/kill":
 			return BindClientTerminal
 		}

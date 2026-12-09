@@ -14,13 +14,14 @@ MCP commands, tools or terminal commands.
 | Boolean and string-ID configuration writes | v1 | Four directions | 4 |
 | System prompt lifecycle and capability contracts | v2 | Four directions × four capability profiles | 16 |
 | Omitted/null session capability | v2 | Four directions × two profiles | 8 |
+| Authentication status query and connection-wide notification | v1 and v2 | Four directions per profile | 8 |
 | Lifecycle, auth/config, reverse calls, states and cancellation | v2 | Four directions | 4 |
 | User-message update after prompt response | v2 | Four directions | 4 |
 | Version negotiation / repeated initialize window | v2 | Four directions | 4 |
 | Baseline content and unsupported content rejection | v2 | Four directions | 4 |
 | Invalid-envelope and unsupported-method wire probes | v2 | Go, TypeScript and Rust agents × seven probes | 21 |
 | MCP-over-ACP attribution, admission and pre-forward cancellation | v1 unstable and v2 unstable | Two SDK providers and the TypeScript bridge per wire profile | 6 |
-| **Total** | | | **99** |
+| **Total** | | | **107** |
 
 The four system prompt profiles advertise override, append only, omitted support,
 or explicit null support. V1 exercises new/load/resume; v2 exercises new/resume
@@ -39,9 +40,14 @@ The four v1 configuration cases exercise true and false, the default
 string-ID payload, and the unknown-type string fallback. A string under an
 explicit boolean discriminator is rejected with `-32602` before mutation.
 
-The v2 lifecycle case exercises all 13 agent methods in the pinned non-unstable
-schema, all four client methods, and every known session-update discriminator.
-It checks prompt message IDs against user-message upserts; chunks, repeated IDs,
+The v1 and v2 authentication status cases check that initialization advertises
+`auth.status`, query before and after fixture sign-in, and verify the
+connection-wide snapshot notification, display account and metadata. The v1
+case signs in with `authenticate`. The v2 case uses `auth/login`.
+
+The v2 lifecycle and auth status cases together exercise all 14 agent methods,
+five client methods and every known session-update discriminator in the pinned
+schema. The lifecycle case checks prompt message IDs against user-message upserts; chunks, repeated IDs,
 unknown variants, Markdown plan replacement and removal, and omitted/null
 compaction status; running/requires_action/idle ordering;
 reverse permission plus form and URL elicitation and completion; authentication
@@ -65,8 +71,8 @@ notifications after a prompt response so both legal response/update orderings
 are exercised. The extensions `_interop/inspect` and `_interop/flush` exist only
 in these test agents and never enter generated ACP objects or the stable API.
 
-TypeScript 2.12.1 uses its default v1 entrypoint and, separately,
-`@agentclientprotocol/sdk/experimental/v2`. Rust 5.6.1 explicitly uses `.v1()`
+TypeScript 2.13.2 uses its default v1 entrypoint and, separately,
+`@agentclientprotocol/sdk/experimental/v2`. Rust 5.7.0 explicitly uses `.v1()`
 and `.v2()`, with `unstable_protocol_v2` and `unstable_mcp_over_acp` enabled in
 the peer dependency. The core tests keep their existing capabilities. SDK package
 majors do not choose the ACP wire major. Go contract peers use the bounded
@@ -88,7 +94,7 @@ The provider cases send requests with the same tool ID for both the active
 parent and an unrelated session. The active-parent request must return the
 fixture's explicit outer `-32602` admission rejection. The announced child
 then succeeds, and the service counter shows that rejected requests did not
-run the tool. Rust SDK 5.6.1 includes the fix for the v1 timeout seen in
+run the tool. Rust SDK 5.7.0 includes the fix for the v1 timeout seen in
 [rust-sdk#528](https://github.com/agentclientprotocol/rust-sdk/issues/528).
 [`mcp/message` is routed by server ID](https://github.com/agentclientprotocol/rust-sdk/pull/529),
 and the provider receives the session ID for attribution and admission.
@@ -119,7 +125,7 @@ suite and `quality` requires its success. CI uploads the dependency locks and
 all reports under `.artifacts/interop/`:
 
 - `evidence.json`: the original 12 stable v1 conversation/cancellation cases;
-- `contract-evidence.json`: all 60 versioned contract cases, fixture SHA256s,
+- `contract-evidence.json`: all 68 versioned contract cases, fixture SHA256s,
   schema/SDK identities, toolchains, head commit and per-step/reverse-call traces;
 - `wire-v2-evidence.json`: all 21 receiver probes and observed error envelopes;
 - `mcp-experimental-evidence.json`: the six opt-in MCP cases.

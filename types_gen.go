@@ -24,6 +24,12 @@ type AgentAuthCapabilities struct {
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
 	// Supplying '{}' means the agent supports the logout method.
 	Logout *LogoutCapabilities `json:"logout,omitempty"`
+	// Whether the Agent supports the 'auth/status' method.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
+	// Supplying '{}' means the Agent supports the 'auth/status' method and can send
+	// 'auth/status_update' notifications.
+	Status *AuthStatusCapabilities `json:"status,omitempty"`
 }
 
 // Capabilities supported by the agent.
@@ -76,8 +82,21 @@ func (v *AgentCapabilities) UnmarshalJSON(b []byte) error {
 	}
 	type Alias AgentCapabilities
 	var a Alias
-	if err := json.Unmarshal(b, &a); err != nil {
+	var raw struct {
+		Alias
+		Auth struct {
+			AgentAuthCapabilities
+			Status json.RawMessage `json:"status"`
+		} `json:"auth"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
+	}
+	a = raw.Alias
+	a.Auth = raw.Auth.AgentAuthCapabilities
+	var status *AuthStatusCapabilities
+	if raw.Auth.Status != nil && json.Unmarshal(raw.Auth.Status, &status) == nil {
+		a.Auth.Status = status
 	}
 	{
 		_rm, _ok := m["auth"]
@@ -420,6 +439,120 @@ func (v *AudioContent) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*v = AudioContent(a)
+	return nil
+}
+
+// An account or credential the Agent has configured, such as a signed-in user
+// account or an API key.
+//
+// All fields are for display only. Agents MUST NOT put secrets in any field.
+// Clients MUST NOT use the fields as stable account identifiers.
+// Clients SHOULD NOT log 'name', 'email', or 'organization', or send them
+// elsewhere, such as to telemetry.
+//
+// See protocol docs: [Accounts](https://agentclientprotocol.com/protocol/v1/authentication#accounts)
+type AuthAccount struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// Whether the Agent currently uses this account by default.
+	//
+	// Several accounts can be active, for example one per provider.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent does not say whether it uses this account.
+	Active *bool `json:"active,omitempty"`
+	// Short description shown with the label, such as the credential source
+	// 'API key helper'. Agents MUST NOT put credentials in this field.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no description is reported.
+	Description *string `json:"description,omitempty"`
+	// Email address of the user.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no email is reported.
+	Email *string `json:"email,omitempty"`
+	// Human-readable name for the account, for example 'Claude Max',
+	// 'OpenAI API key', or 'Vertex AI'. Clients can show it on its own.
+	Label string `json:"label"`
+	// Display name of the user, such as a username or full name.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no name is reported.
+	Name *string `json:"name,omitempty"`
+	// Display name of the organization, team, or workspace the account is using.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no organization is reported.
+	Organization *string `json:"organization,omitempty"`
+}
+
+func (v *AuthAccount) UnmarshalJSON(b []byte) error {
+	*v = AuthAccount{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["label"]
+		if !ok {
+			return fmt.Errorf("label is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("label must not be null")
+		}
+	}
+	type Alias AuthAccount
+	var a Alias
+	var raw struct {
+		Alias
+		Meta         json.RawMessage `json:"_meta"`
+		Active       json.RawMessage `json:"active"`
+		Description  json.RawMessage `json:"description"`
+		Email        json.RawMessage `json:"email"`
+		Name         json.RawMessage `json:"name"`
+		Organization json.RawMessage `json:"organization"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	{
+		var value *bool
+		if json.Unmarshal(raw.Active, &value) == nil {
+			a.Active = value
+		}
+	}
+	{
+		var value *string
+		if json.Unmarshal(raw.Description, &value) == nil {
+			a.Description = value
+		}
+	}
+	{
+		var value *string
+		if json.Unmarshal(raw.Email, &value) == nil {
+			a.Email = value
+		}
+	}
+	{
+		var value *string
+		if json.Unmarshal(raw.Name, &value) == nil {
+			a.Name = value
+		}
+	}
+	{
+		var value *string
+		if json.Unmarshal(raw.Organization, &value) == nil {
+			a.Organization = value
+		}
+	}
+	*v = AuthAccount(a)
 	return nil
 }
 
@@ -913,6 +1046,271 @@ func (v *AuthMethodTerminal) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*v = AuthMethodTerminal(a)
+	return nil
+}
+
+// The Agent's authentication state.
+//
+// It says whether the user needs to sign in before the Agent can start a session.
+//
+// See protocol docs: [States](https://agentclientprotocol.com/protocol/v1/authentication#states)
+type AuthState string
+
+const (
+	AuthStateAuthenticated   AuthState = "authenticated"
+	AuthStateUnauthenticated AuthState = "unauthenticated"
+	AuthStateNotRequired     AuthState = "not_required"
+	AuthStateUnknown         AuthState = "unknown"
+)
+
+// Authentication status capabilities supported by the Agent.
+//
+// Supplying '{}' means the Agent supports the 'auth/status' method and can send
+// 'auth/status_update' notifications.
+//
+// See protocol docs: [Authentication status](https://agentclientprotocol.com/protocol/v1/authentication#authentication-status)
+type AuthStatusCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+}
+
+func (v *AuthStatusCapabilities) UnmarshalJSON(b []byte) error {
+	*v = AuthStatusCapabilities{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	type Alias AuthStatusCapabilities
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = AuthStatusCapabilities(a)
+	return nil
+}
+
+// Request parameters for the 'auth/status' method.
+//
+// Asks the Agent for its current authentication status. The request has no
+// parameters of its own.
+//
+// Clients MUST NOT call this method unless the Agent advertises the 'auth.status'
+// capability. Agents MUST NOT change any state when they handle it, and MUST NOT
+// reject it with '-32000' (Authentication required), because Clients call it to
+// learn whether authentication is required.
+//
+// See protocol docs: [Querying the status](https://agentclientprotocol.com/protocol/v1/authentication#querying-the-status)
+type AuthStatusRequest struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+}
+
+func (v *AuthStatusRequest) UnmarshalJSON(b []byte) error {
+	*v = AuthStatusRequest{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	type Alias AuthStatusRequest
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = AuthStatusRequest(a)
+	return nil
+}
+
+func (v *AuthStatusRequest) Validate() error {
+	return nil
+}
+
+// Response to the 'auth/status' method.
+//
+// Reports whether the user needs to sign in and which accounts the Agent uses.
+//
+// See protocol docs: [Querying the status](https://agentclientprotocol.com/protocol/v1/authentication#querying-the-status)
+type AuthStatusResponse struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// The accounts and credentials the Agent has configured, for display only.
+	//
+	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
+	// Agents that hold several accounts or credentials SHOULD list each of them and
+	// mark the ones in use with 'active'.
+	Accounts []AuthAccount `json:"accounts,omitempty"`
+	// Whether the Agent can start a session without the user signing in first.
+	//
+	// Clients use this field to decide whether to offer sign-in. Clients MUST treat
+	// a value they do not recognize as 'unknown'.
+	State AuthState `json:"state"`
+}
+
+func (v *AuthStatusResponse) UnmarshalJSON(b []byte) error {
+	*v = AuthStatusResponse{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["state"]
+		if !ok {
+			return fmt.Errorf("state is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("state must not be null")
+		}
+	}
+	type Alias AuthStatusResponse
+	var a Alias
+	var raw struct {
+		Alias
+		Meta     json.RawMessage `json:"_meta"`
+		Accounts json.RawMessage `json:"accounts"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	{
+		var items []json.RawMessage
+		if json.Unmarshal(raw.Accounts, &items) == nil && items != nil {
+			a.Accounts = make([]AuthAccount, 0, len(items))
+			for _, item := range items {
+				var value AuthAccount
+				if json.Unmarshal(item, &value) == nil {
+					a.Accounts = append(a.Accounts, value)
+				}
+			}
+		}
+	}
+	*v = AuthStatusResponse(a)
+	return nil
+}
+
+func (v *AuthStatusResponse) Validate() error {
+	return nil
+}
+
+// Notification the Agent sends when its authentication status changes.
+//
+// Carries the same fields as the 'auth/status' response. Each notification is a
+// complete snapshot that replaces the status the Client holds. It applies to the
+// whole connection, not to one session.
+//
+// Agents that advertise the 'auth.status' capability MAY send it at any time after
+// 'initialize', and SHOULD only send it when the reported status differs from the
+// last one sent on the connection.
+//
+// See protocol docs: [Status updates](https://agentclientprotocol.com/protocol/v1/authentication#status-updates)
+type AuthStatusUpdateNotification struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// The accounts and credentials the Agent has configured, for display only.
+	//
+	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
+	// Agents that hold several accounts or credentials SHOULD list each of them and
+	// mark the ones in use with 'active'.
+	Accounts []AuthAccount `json:"accounts,omitempty"`
+	// Whether the Agent can start a session without the user signing in first.
+	//
+	// Clients use this field to decide whether to offer sign-in. Clients MUST treat
+	// a value they do not recognize as 'unknown'.
+	State AuthState `json:"state"`
+}
+
+func (v *AuthStatusUpdateNotification) UnmarshalJSON(b []byte) error {
+	*v = AuthStatusUpdateNotification{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["state"]
+		if !ok {
+			return fmt.Errorf("state is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("state must not be null")
+		}
+	}
+	type Alias AuthStatusUpdateNotification
+	var a Alias
+	var raw struct {
+		Alias
+		Meta     json.RawMessage `json:"_meta"`
+		Accounts json.RawMessage `json:"accounts"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	{
+		var items []json.RawMessage
+		if json.Unmarshal(raw.Accounts, &items) == nil && items != nil {
+			a.Accounts = make([]AuthAccount, 0, len(items))
+			for _, item := range items {
+				var value AuthAccount
+				if json.Unmarshal(item, &value) == nil {
+					a.Accounts = append(a.Accounts, value)
+				}
+			}
+		}
+	}
+	*v = AuthStatusUpdateNotification(a)
+	return nil
+}
+
+func (v *AuthStatusUpdateNotification) Validate() error {
 	return nil
 }
 
@@ -5566,7 +5964,7 @@ type ExtResponse any
 
 // File system capabilities that a client may support.
 //
-// See protocol docs: [FileSystem](https://agentclientprotocol.com/protocol/v1/initialization#filesystem)
+// See protocol docs: [FileSystem](https://agentclientprotocol.com/protocol/v1/initialization#file-system)
 type FileSystemCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -6819,7 +7217,7 @@ func (v *McpCapabilities) UnmarshalJSON(b []byte) error {
 // See protocol docs: [MCP Servers](https://agentclientprotocol.com/protocol/v1/session-setup#mcp-servers)
 // HTTP transport configuration
 //
-// Only available when the Agent capabilities indicate 'mcp_capabilities.http' is 'true'.
+// Only available when the Agent capabilities indicate 'mcpCapabilities.http' is 'true'.
 type McpServerHttpInline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -6912,7 +7310,7 @@ func (v *McpServerHttpInline) UnmarshalJSON(b []byte) error {
 
 // SSE transport configuration
 //
-// Only available when the Agent capabilities indicate 'mcp_capabilities.sse' is 'true'.
+// Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
 type McpServerSseInline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -7006,11 +7404,11 @@ func (v *McpServerSseInline) UnmarshalJSON(b []byte) error {
 type McpServer struct {
 	// HTTP transport configuration
 	//
-	// Only available when the Agent capabilities indicate 'mcp_capabilities.http' is 'true'.
+	// Only available when the Agent capabilities indicate 'mcpCapabilities.http' is 'true'.
 	Http *McpServerHttpInline `json:"-"`
 	// SSE transport configuration
 	//
-	// Only available when the Agent capabilities indicate 'mcp_capabilities.sse' is 'true'.
+	// Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
 	Sse *McpServerSseInline `json:"-"`
 	// Stdio transport configuration
 	//
@@ -10142,6 +10540,7 @@ const (
 	SessionConfigOptionCategoryMode         SessionConfigOptionCategory = "mode"
 	SessionConfigOptionCategoryModel        SessionConfigOptionCategory = "model"
 	SessionConfigOptionCategoryModelConfig  SessionConfigOptionCategory = "model_config"
+	SessionConfigOptionCategorySpeed        SessionConfigOptionCategory = "speed"
 	SessionConfigOptionCategoryThoughtLevel SessionConfigOptionCategory = "thought_level"
 )
 
@@ -16657,6 +17056,22 @@ type AgentLogout interface {
 	Logout(ctx context.Context, params LogoutRequest) (LogoutResponse, error)
 }
 
+// AgentAuthStatus defines optional authentication status queries. Implement and advertise auth.status to enable them.
+type AgentAuthStatus interface {
+	// Request parameters for the 'auth/status' method.
+	//
+	// Asks the Agent for its current authentication status. The request has no
+	// parameters of its own.
+	//
+	// Clients MUST NOT call this method unless the Agent advertises the 'auth.status'
+	// capability. Agents MUST NOT change any state when they handle it, and MUST NOT
+	// reject it with '-32000' (Authentication required), because Clients call it to
+	// learn whether authentication is required.
+	//
+	// See protocol docs: [Querying the status](https://agentclientprotocol.com/protocol/v1/authentication#querying-the-status)
+	AuthStatus(ctx context.Context, params AuthStatusRequest) (AuthStatusResponse, error)
+}
+
 // AgentLoader defines optional support for loading sessions. Implement and advertise the capability to enable 'session/load'.
 type AgentLoader interface {
 	// Request parameters for loading an existing session.
@@ -16762,6 +17177,22 @@ type ClientElicitation interface {
 type ClientElicitationCompletion interface {
 	// Notification sent by the agent when a URL-based elicitation is complete.
 	CompleteElicitation(ctx context.Context, params CompleteElicitationNotification) error
+}
+
+// ClientAuthStatusUpdate defines optional authentication status notifications.
+type ClientAuthStatusUpdate interface {
+	// Notification the Agent sends when its authentication status changes.
+	//
+	// Carries the same fields as the 'auth/status' response. Each notification is a
+	// complete snapshot that replaces the status the Client holds. It applies to the
+	// whole connection, not to one session.
+	//
+	// Agents that advertise the 'auth.status' capability MAY send it at any time after
+	// 'initialize', and SHOULD only send it when the reported status differs from the
+	// last one sent on the connection.
+	//
+	// See protocol docs: [Status updates](https://agentclientprotocol.com/protocol/v1/authentication#status-updates)
+	AuthStatusUpdate(ctx context.Context, params AuthStatusUpdateNotification) error
 }
 
 // ClientTerminal defines optional terminal support. Implement and advertise terminal to enable terminal methods.

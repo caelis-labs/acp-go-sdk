@@ -69,6 +69,13 @@ func (e *Engine) Handle(method string, p Object) (any, []Object, *acp.RequestErr
 	}
 	switch method {
 	case "initialize":
+		if e.Profile == "auth-status" {
+			caps := Object{"auth": Object{"status": Object{}}}
+			if e.Version == 2 {
+				return Object{"protocolVersion": 2, "info": Object{"name": "go-contract", "version": "1"}, "capabilities": caps, "authMethods": []any{Object{"type": "agent", "methodId": "fixture", "name": "Fixture"}}}, nil, nil
+			}
+			return Object{"protocolVersion": 1, "agentCapabilities": caps, "authMethods": []any{Object{"id": "fixture", "name": "Fixture"}}}, nil, nil
+		}
 		caps := Object{}
 		switch e.Profile {
 		case "null":
@@ -96,11 +103,20 @@ func (e *Engine) Handle(method string, p Object) (any, []Object, *acp.RequestErr
 		updates := e.Pending
 		e.Pending = nil
 		return Object{}, updates, nil
-	case "auth/login":
+	case "auth/status":
+		if e.Profile != "auth-status" {
+			return nil, nil, acp.NewMethodNotFound(method)
+		}
+		return e.authStatus(), nil, nil
+	case "authenticate", "auth/login":
 		if p["methodId"] != "fixture" {
 			return nil, nil, invalid()
 		}
+		changed := !e.LoggedIn
 		e.LoggedIn = true
+		if changed && e.Profile == "auth-status" {
+			return Object{}, []Object{e.authStatus()}, nil
+		}
 		return Object{}, nil, nil
 	case "auth/logout":
 		e.LoggedIn = false
@@ -305,6 +321,13 @@ func (e *Engine) missing() *acp.RequestError {
 	return invalid()
 }
 
+func (e *Engine) authStatus() Object {
+	if !e.LoggedIn {
+		return Object{"state": "unauthenticated"}
+	}
+	return Object{"state": "authenticated", "accounts": []Object{{"label": "Fixture", "active": true}}, "_meta": Object{"fixture": true}}
+}
+
 // Decode through the generated selected profile before application handling.
 func Decode(version int, method string, raw json.RawMessage) (Object, *acp.RequestError) {
 	var target any
@@ -328,6 +351,8 @@ func Decode(version int, method string, raw json.RawMessage) (Object, *acp.Reque
 			target = new(v2.CancelToolCallRequest)
 		case "terminal/cancel":
 			target = new(v2.CancelTerminalRequest)
+		case "auth/status":
+			target = new(v2.AuthStatusRequest)
 		case "auth/login":
 			target = new(v2.LoginAuthRequest)
 		case "auth/logout":
@@ -341,6 +366,10 @@ func Decode(version int, method string, raw json.RawMessage) (Object, *acp.Reque
 		switch method {
 		case "initialize":
 			target = new(acp.InitializeRequest)
+		case "auth/status":
+			target = new(acp.AuthStatusRequest)
+		case "authenticate":
+			target = new(acp.AuthenticateRequest)
 		case "session/new":
 			target = new(acp.NewSessionRequest)
 		case "session/load":
@@ -425,6 +454,12 @@ func Serve(version int, profile, updatesPath string) error {
 			return nil, err
 		}
 		for _, update := range updates {
+			if method == "authenticate" || method == "auth/login" {
+				if err := conn.SendNotification(ctx, acp.ClientMethodAuthStatusUpdate, update); err != nil {
+					return nil, acp.NewInternalError(err.Error())
+				}
+				continue
+			}
 			if err := sendUpdate(ctx, p["sessionId"], update); err != nil {
 				return nil, acp.NewInternalError(nil)
 			}

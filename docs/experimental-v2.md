@@ -11,14 +11,14 @@ Draft ACP v2 types and helpers live in the isolated `github.com/caelis-labs/acp-
 | Identity | Pinned value |
 |---|---|
 | Upstream repository | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) |
-| Schema tag | `schema-v2.0.0-beta.4` |
-| Upstream commit | `840484ff59b3deb1314d1a74e351cd16ef052b30` |
-| `schema/v2/schema.json` SHA256 | `86dae71cce55d412b927383cb3838ea560bdbf683ea8903bede75785fc79c494` |
+| Schema tag | `schema-v2.0.0-beta.5` |
+| Upstream commit | `791a6153d3299e40d4e86e3a92e2e336c0ea7e77` |
+| `schema/v2/schema.json` SHA256 | `d79e13e8507c8ddff3cfdc09c8f733033629e89e8ed82f6574302431fabb7d2c` |
 <!-- upstream-pins:v2:end -->
 
 - Draft v2 tracks tagged `schema-v2*` snapshots recorded in [`schema/v2/lock.json`](../schema/v2/lock.json) and [`upstream/lock.json`](../upstream/lock.json), never unpinned commits on upstream `main`.
 - Generated stable code in the root `acp` package uses [`schema/schema.json`](../schema/schema.json) only; `schema.unstable.json` and v2 schemas are never merged into the stable package.
-- `experimental/v2` typed dispatch, decoding, and lifecycle have dedicated Go loopback coverage as well as an independent four-direction official TypeScript/Rust interoperability gate (40 draft v2 contract cases and 21 v2 wire receiver probes, plus opt-in unstable MCP-over-ACP probes; see [`interop/README.md`](../interop/README.md)). Passing draft v2 interop does not make `experimental/v2` a stable API.
+- `experimental/v2` typed dispatch, decoding, and lifecycle have dedicated Go loopback coverage as well as an independent four-direction official TypeScript/Rust interoperability gate (44 draft v2 contract cases and 21 v2 wire receiver probes, plus opt-in unstable MCP-over-ACP probes; see [`interop/README.md`](../interop/README.md)). Passing draft v2 interop does not make `experimental/v2` a stable API.
 
 ## Typed connection negotiation
 
@@ -37,6 +37,8 @@ delivery callback can apply the initialization result before later
 notifications run. Stable-only callers can keep the original v1 constructors.
 
 ## Draft v2 protocol semantics covered
+
+- **Authentication status:** Agents that implement `AgentAuthStatus` advertise `capabilities.auth.status: {}` during initialization. Clients query those agents with `AuthStatus` and can implement `ClientAuthStatusUpdate` to receive full connection-wide snapshots. Omitted or null `status` means the capability is unavailable. Unknown state strings are retained on the wire and clients treat them as `unknown` when making sign-in decisions.
 
 - **`session/prompt` and session state updates:** `session/prompt` returns the required `messageId` of the user message inserted into the conversation; the matching user-message update may arrive before or after that response. `running`, `idle`, `requires_action`, and `unknown` are `session/update` states.
 - **Discriminated `AvailableCommands`:** V2 new/resume responses expose optional `AvailableCommands`. Each command is a discriminated union: use its `Command` branch with `type: "command"`, or preserve unknown kinds through the raw `Other` branch. Omission, an empty array, `null`, or a non-array value advertises no initial commands; malformed entries are skipped while valid entries retain their order and command input extensions. Sending an empty list omits the optional field and never emits `null`. Later `available_commands_update` notifications replace the list; an empty array clears it.
