@@ -102,8 +102,8 @@ func TestDispatchRejectsWrongMessageKindsBeforeDecoding(t *testing.T) {
 		ctx     context.Context
 	}{
 		{agent.handle, []string{AgentMethodSessionCancel}, requestCtx},
-		{agent.handle, []string{AgentMethodInitialize, AgentMethodSessionNew, AgentMethodSessionPrompt, AgentMethodSessionResume, AgentMethodSessionList, AgentMethodSessionClose, AgentMethodSessionDelete, AgentMethodAuthLogin, AgentMethodAuthLogout, AgentMethodSessionSetConfigOption}, notificationCtx},
-		{client.Handle, []string{ClientMethodSessionUpdate, ClientMethodElicitationComplete}, requestCtx},
+		{agent.handle, []string{AgentMethodInitialize, AgentMethodSessionNew, AgentMethodSessionPrompt, AgentMethodSessionResume, AgentMethodSessionList, AgentMethodSessionClose, AgentMethodSessionDelete, AgentMethodAuthLogin, AgentMethodAuthLogout, AgentMethodAuthStatus, AgentMethodSessionSetConfigOption}, notificationCtx},
+		{client.Handle, []string{ClientMethodSessionUpdate, ClientMethodElicitationComplete, ClientMethodAuthStatusUpdate}, requestCtx},
 		{client.Handle, []string{ClientMethodSessionRequestPermission, ClientMethodElicitationCreate}, notificationCtx},
 	} {
 		for _, method := range tc.methods {
@@ -165,5 +165,72 @@ func TestElicitationRoundTrip(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	}
+}
+
+type authStatusTestAgent struct{ alpha9Agent }
+
+func (a *authStatusTestAgent) Initialize(ctx context.Context, req InitializeRequest) (InitializeResponse, error) {
+	response, err := a.alpha9Agent.Initialize(ctx, req)
+	response.Capabilities.Auth = &AgentAuthCapabilities{Status: &AuthStatusCapabilities{}}
+	return response, err
+}
+
+func (*authStatusTestAgent) AuthStatus(context.Context, AuthStatusRequest) (AuthStatusResponse, error) {
+	return AuthStatusResponse{State: AuthStateNotRequired}, nil
+}
+
+type authStatusTestClient struct {
+	Client
+	updates chan AuthStatusUpdateNotification
+}
+
+func (c *authStatusTestClient) AuthStatusUpdate(ctx context.Context, update AuthStatusUpdateNotification) error {
+	select {
+	case c.updates <- update:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestAuthStatusConnection(t *testing.T) {
+	a, b := net.Pipe()
+	agent, err := NewAgentSideConnection(&authStatusTestAgent{}, a, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = agent.Close() })
+	receiver := &authStatusTestClient{updates: make(chan AuthStatusUpdateNotification, 1)}
+	client, err := NewClientSideConnection(receiver, b, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	reply, err := client.Initialize(ctx, testInitializeRequest())
+	if err != nil || reply.Capabilities.Auth == nil || reply.Capabilities.Auth.Status == nil {
+		t.Fatalf("initialize: %+v %v", reply, err)
+	}
+	status, err := client.AuthStatus(ctx, AuthStatusRequest{})
+	if err != nil || status.State != AuthStateNotRequired {
+		t.Fatalf("auth status: %+v %v", status, err)
+	}
+	if err := agent.AuthStatusUpdate(ctx, AuthStatusUpdateNotification{State: AuthStateUnauthenticated}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-receiver.updates:
+		if got.State != AuthStateUnauthenticated {
+			t.Fatalf("auth update: %+v", got)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	unsupported := &AgentSideConnection{agent: &alpha9Agent{}}
+	if _, err := unsupported.handle(inboundContext(t, false), AgentMethodAuthStatus, nil); err == nil || err.Code != -32601 {
+		t.Fatalf("unsupported query: %v", err)
 	}
 }

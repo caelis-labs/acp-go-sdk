@@ -1,19 +1,19 @@
 {
   "protocol": {
     "repository": "https://github.com/agentclientprotocol/agent-client-protocol",
-    "stableTag": "schema-v1.35.0",
-    "stableCommit": "065b57951b6b2a91ac5eddd249e145d1f6d54545",
-    "v2Tag": "schema-v2.0.0-beta.4",
-    "v2Commit": "840484ff59b3deb1314d1a74e351cd16ef052b30"
+    "stableTag": "schema-v1.36.1",
+    "stableCommit": "791a6153d3299e40d4e86e3a92e2e336c0ea7e77",
+    "v2Tag": "schema-v2.0.0-beta.5",
+    "v2Commit": "791a6153d3299e40d4e86e3a92e2e336c0ea7e77"
   },
   "typescriptSdk": {
     "repository": "https://github.com/agentclientprotocol/typescript-sdk",
-    "tag": "v2.12.1",
-    "commit": "89a878b2319725fba8542b10e37d42c08d86a824"
+    "tag": "v2.13.2",
+    "commit": "15094d056afa83d68ad3731cdaba7b9965962d3b"
   },
   "rustSdk": {
     "repository": "https://github.com/agentclientprotocol/rust-sdk",
-    "tag": "v5.6.1",
-    "commit": "4656755a625c6747ecde84b3358a0a9e8af9f9b0"
+    "tag": "v5.7.0",
+    "commit": "1e6f090ed714158e0cdda63eb3f01a6362c69f0b"
   }
 }

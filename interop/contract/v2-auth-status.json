@@ -1,0 +1,11 @@
+{
+  "name": "v2-auth-status",
+  "version": 2,
+  "profile": "auth-status",
+  "steps": [
+    {"method": "initialize", "params": {"protocolVersion": 2, "info": {"name": "contract", "version": "1"}}, "expect": {"protocolVersion": 2, "capabilities": {"auth": {"status": {}}}}},
+    {"method": "auth/status", "params": {}, "expect": {"state": "unauthenticated"}},
+    {"method": "auth/login", "params": {"methodId": "fixture"}, "expect": {}, "updates": [{"state": "authenticated", "accounts": [{"label": "Fixture", "active": true}], "_meta": {"fixture": true}}]},
+    {"method": "auth/status", "params": {"_meta": {"fixture": true}}, "expect": {"state": "authenticated", "accounts": [{"label": "Fixture", "active": true}], "_meta": {"fixture": true}}}
+  ]
+}

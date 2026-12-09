@@ -700,6 +700,7 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 	agentMethods := []Code{}
 	agentAuthenticatorMethods := []Code{}
 	agentLogoutMethods := []Code{}
+	agentAuthStatusMethods := []Code{}
 	agentLoaderMethods := []Code{}
 	agentSessionCloserMethods := []Code{}
 	agentSessionDeleterMethods := []Code{}
@@ -726,6 +727,8 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 			target = &agentAuthenticatorMethods
 		case ir.BindAgentLogout:
 			target = &agentLogoutMethods
+		case ir.BindAgentAuthStatus:
+			target = &agentAuthStatusMethods
 		case ir.BindAgentLoader:
 			target = &agentLoaderMethods
 		case ir.BindAgentSessionCloser:
@@ -777,6 +780,10 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 		f.Comment("AgentLogout defines optional logout support. Implement and advertise auth.logout to enable it.")
 		f.Type().Id("AgentLogout").Interface(agentLogoutMethods...)
 	}
+	if len(agentAuthStatusMethods) > 0 {
+		f.Comment("AgentAuthStatus defines optional authentication status queries. Implement and advertise auth.status to enable them.")
+		f.Type().Id("AgentAuthStatus").Interface(agentAuthStatusMethods...)
+	}
 	if len(agentLoaderMethods) > 0 {
 		f.Comment("AgentLoader defines optional support for loading sessions. Implement and advertise the capability to enable 'session/load'.")
 		f.Type().Id("AgentLoader").Interface(agentLoaderMethods...)
@@ -816,6 +823,7 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 	clientFileWriter := []Code{}
 	clientElicitation := []Code{}
 	clientElicitationCompletion := []Code{}
+	clientAuthStatusUpdate := []Code{}
 	clientExperimental := []Code{}
 	clientTerminal := []Code{}
 	for _, k := range ir.SortedKeys(meta.ClientMethods) {
@@ -834,6 +842,8 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 			target = &clientElicitation
 		case ir.BindClientElicitationCompletion:
 			target = &clientElicitationCompletion
+		case ir.BindClientAuthStatusUpdate:
+			target = &clientAuthStatusUpdate
 		case ir.BindClientExperimental:
 			target = &clientExperimental
 		case ir.BindClientTerminal:
@@ -872,6 +882,10 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 	if len(clientElicitationCompletion) > 0 {
 		f.Comment("ClientElicitationCompletion defines optional URL elicitation completion notifications.")
 		f.Type().Id("ClientElicitationCompletion").Interface(clientElicitationCompletion...)
+	}
+	if len(clientAuthStatusUpdate) > 0 {
+		f.Comment("ClientAuthStatusUpdate defines optional authentication status notifications.")
+		f.Type().Id("ClientAuthStatusUpdate").Interface(clientAuthStatusUpdate...)
 	}
 	if len(clientTerminal) > 0 {
 		f.Comment("ClientTerminal defines optional terminal support. Implement and advertise terminal to enable terminal methods.")

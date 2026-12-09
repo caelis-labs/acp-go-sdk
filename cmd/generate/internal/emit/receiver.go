@@ -34,7 +34,8 @@ func emitBoundedStringDecode(f *File, name string, def *load.Definition) {
 func displayRecoveryProperties(schema *load.Schema, def *load.Definition) []string {
 	var names []string
 	p := def.Properties
-	if schema.Version == 2 {
+	if schema.Version == 2 || def.XMethod == "auth/status" || def.XMethod == "auth/status_update" ||
+		def == schema.Defs["AuthAccount"] || def == schema.Defs["AuthStatusCapabilities"] {
 		for name, prop := range p {
 			if prop.DeserializeDefaultOnError || prop.DeserializeSkipInvalidItems || ir.PrimaryType(prop) == "null" {
 				names = append(names, name)
@@ -44,6 +45,9 @@ func displayRecoveryProperties(schema *load.Schema, def *load.Definition) []stri
 		return names
 	}
 	switch {
+	case def == schema.Defs["AgentAuthCapabilities"]:
+		// A malformed status capability must not imply support.
+		names = []string{"status"}
 	case def.XMethod == "initialize" && p["authMethods"] != nil:
 		// Dropping an unusable terminal auth method must not turn it into
 		// agent auth or prevent the client from using a valid sibling method.

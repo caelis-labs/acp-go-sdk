@@ -1,0 +1,11 @@
+{
+  "name": "v1-auth-status",
+  "version": 1,
+  "profile": "auth-status",
+  "steps": [
+    {"method": "initialize", "params": {"protocolVersion": 1}, "expect": {"protocolVersion": 1, "agentCapabilities": {"auth": {"status": {}}}}},
+    {"method": "auth/status", "params": {}, "expect": {"state": "unauthenticated"}},
+    {"method": "authenticate", "params": {"methodId": "fixture"}, "expect": {}, "updates": [{"state": "authenticated", "accounts": [{"label": "Fixture", "active": true}], "_meta": {"fixture": true}}]},
+    {"method": "auth/status", "params": {"_meta": {"fixture": true}}, "expect": {"state": "authenticated", "accounts": [{"label": "Fixture", "active": true}], "_meta": {"fixture": true}}}
+  ]
+}

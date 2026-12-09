@@ -7,6 +7,7 @@ const ProtocolVersionNumber = 1
 
 // Agent method names
 const (
+	AgentMethodAuthStatus             = "auth/status"
 	AgentMethodAuthenticate           = "authenticate"
 	AgentMethodInitialize             = "initialize"
 	AgentMethodLogout                 = "logout"
@@ -24,6 +25,7 @@ const (
 
 // Client method names
 const (
+	ClientMethodAuthStatusUpdate         = "auth/status_update"
 	ClientMethodElicitationComplete      = "elicitation/complete"
 	ClientMethodElicitationCreate        = "elicitation/create"
 	ClientMethodFsReadTextFile           = "fs/read_text_file"

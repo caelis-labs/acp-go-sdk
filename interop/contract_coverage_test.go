@@ -10,12 +10,13 @@ import (
 	"github.com/caelis-labs/acp-go-sdk/internal/interoptest/contract"
 )
 
-var contractCaseNames = []string{"v1-full", "v1-append", "v1-null", "v1-omitted", "v1-config", "v2-full", "v2-append", "v2-null", "v2-omitted", "v2-no-session", "v2-null-session", "v2-lifecycle", "v2-after", "v2-newer", "v2-content"}
+var contractCaseNames = []string{"v1-full", "v1-append", "v1-null", "v1-omitted", "v1-config", "v1-auth-status", "v2-full", "v2-append", "v2-null", "v2-omitted", "v2-no-session", "v2-null-session", "v2-lifecycle", "v2-after", "v2-newer", "v2-content", "v2-auth-status"}
 
 func TestContractCasesCoverPinnedSurface(t *testing.T) {
 	dir := filepath.Join(repositoryRoot, "interop/contract")
 	seen := map[string]bool{}
 	var liveUpdates []contract.Object
+	clientMethods := map[string]bool{"session/update": true}
 	for _, name := range contractCaseNames {
 		var c contract.Case
 		if err := contract.Read(filepath.Join(dir, name+".json"), &c); err != nil {
@@ -28,7 +29,11 @@ func TestContractCasesCoverPinnedSurface(t *testing.T) {
 		for _, s := range c.Steps {
 			if c.Version == 2 {
 				seen[s.Method] = true
-				liveUpdates = append(liveUpdates, s.Updates...)
+				if name == "v2-auth-status" && s.Method == "auth/login" && len(s.Updates) > 0 {
+					clientMethods["auth/status_update"] = true
+				} else {
+					liveUpdates = append(liveUpdates, s.Updates...)
+				}
 			}
 			if s.Error != 0 && len(s.Updates) > 0 && !s.Cancel {
 				t.Fatalf("%s: rejected requests must not expect updates", name)
@@ -103,7 +108,6 @@ func TestContractCasesCoverPinnedSurface(t *testing.T) {
 	if err := contract.Read(filepath.Join(dir, "reverse.json"), &reverse); err != nil {
 		t.Fatal(err)
 	}
-	clientMethods := map[string]bool{"session/update": true}
 	for _, r := range reverse {
 		clientMethods[r.Method] = true
 	}

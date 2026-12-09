@@ -140,6 +140,9 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 			case "session/cancel":
 				name = "Cancel"
 			}
+			if mi.Method == "auth/status_update" {
+				fAgent.Comment("AuthStatusUpdate sends the connection-wide status after initialization when the Agent advertised auth.status.")
+			}
 			fAgent.Func().Params(Id("c").Op("*").Id("AgentSideConnection")).Id(name).Params(Id("ctx").Qual("context", "Context"), Id("params").Id(mi.Notif)).Error().
 				Block(Return(Id("c").Dot("conn").Dot("SendNotification").Call(Id("ctx"), Id(constName), Id("params"))))
 		} else if mi.Req != "" {
@@ -246,6 +249,9 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 				Block(Return(Id("c").Dot("conn").Dot("SendNotification").Call(Id("ctx"), Id(constName), Id("params"))))
 		} else if mi.Req != "" {
 			respName := strings.TrimSuffix(mi.Req, "Request") + "Response"
+			if mi.Method == "auth/status" {
+				fClient.Comment("AuthStatus queries an Agent that advertised auth.status during initialization.")
+			}
 			if ir.IsNullResponse(schema.Defs[respName]) {
 				fClient.Func().Params(Id("c").Op("*").Id("ClientSideConnection")).Id(strings.TrimSuffix(mi.Req, "Request")).
 					Params(Id("ctx").Qual("context", "Context"), Id("params").Id(mi.Req)).Error().

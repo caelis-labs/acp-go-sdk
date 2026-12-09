@@ -38,7 +38,12 @@ macro_rules! run_profile {
  return connection.spawn(async move{let result=cancellation.run_until_cancelled(std::future::pending::<Result<Value,Error>>()).await;engine.lock().unwrap().request_cancelled=true;conn.send_notification(UntypedMessage::new("session/update",json!({"sessionId":sid,"update":{"sessionUpdate":"notice","severity":"info","title":"request-cancelled"}}))?)?;responder.respond_with_result(result)});
  }
 let result=engine.lock().unwrap().handle(request.method(),request.params());
-   match result {Ok((r,updates))=>{let conn=connection.clone();let reverse=reverse.clone();connection.spawn(async move{for update in updates{conn.send_notification(UntypedMessage::new("session/update",json!({"sessionId":request.params()["sessionId"],"update":update}))?)?;if update["state"]=="requires_action"{for r in reverse.as_array().unwrap(){if r["notify"]==true{conn.send_notification(UntypedMessage::new(r["method"].as_str().unwrap(),r["params"].clone())?)?;continue;}let response=conn.send_request(UntypedMessage::new(r["method"].as_str().unwrap(),r["params"].clone())?).block_task().await?;matches(&r["response"],&response)?;}}}responder.respond(r)})},Err(e)=>responder.respond_with_error(e)}
+   match result {Ok((r,updates))=>{let conn=connection.clone();let reverse=reverse.clone();connection.spawn(async move{for update in updates{
+        if matches!(request.method(), "authenticate" | "auth/login") {
+            conn.send_notification(UntypedMessage::new("auth/status_update", update)?)?;
+            continue;
+        }
+        conn.send_notification(UntypedMessage::new("session/update",json!({"sessionId":request.params()["sessionId"],"update":update}))?)?;if update["state"]=="requires_action"{for r in reverse.as_array().unwrap(){if r["notify"]==true{conn.send_notification(UntypedMessage::new(r["method"].as_str().unwrap(),r["params"].clone())?)?;continue;}let response=conn.send_request(UntypedMessage::new(r["method"].as_str().unwrap(),r["params"].clone())?).block_task().await?;matches(&r["response"],&response)?;}}}responder.respond(r)})},Err(e)=>responder.respond_with_error(e)}
   }},agent_client_protocol::on_receive_request!())
   .on_receive_notification({let engine=Arc::clone(&engine);async move |request:UntypedMessage,connection|{if request.method()=="session/cancel"{let(_,updates)=engine.lock().unwrap().handle(request.method(),request.params())?;for update in updates{connection.send_notification(UntypedMessage::new("session/update",json!({"sessionId":request.params()["sessionId"],"update":update}))?)?;}}Ok(())}},agent_client_protocol::on_receive_notification!()).connect_to(Stdio::new()).await?;
     } else {
@@ -56,6 +61,9 @@ let result=engine.lock().unwrap().handle(request.method(),request.params());
                     if n.method() == "session/update" {
                         validate_wire($version, n.method(), n.params())?;
                         seen.lock().unwrap().push(n.params()["update"].clone());
+                    } else if n.method() == "auth/status_update" {
+                        validate_wire($version, n.method(), n.params())?;
+                        seen.lock().unwrap().push(n.params().clone());
                     } else if n.method() == "elicitation/complete" {
                         validate_wire($version, n.method(), n.params())?;
                         let v = notification_vectors

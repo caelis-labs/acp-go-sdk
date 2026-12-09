@@ -161,18 +161,18 @@ func TestDependencyLocks(t *testing.T) {
 	readJSON(t, filepath.Join(repositoryRoot, "interop", "versions.json"), &locked)
 	if locked.TypeScript.Package != "@agentclientprotocol/sdk" ||
 		locked.TypeScript.Repository != "https://github.com/agentclientprotocol/typescript-sdk" ||
-		locked.TypeScript.Version != "2.12.1" ||
-		locked.TypeScript.Tag != "v2.12.1" ||
-		locked.TypeScript.Commit != "89a878b2319725fba8542b10e37d42c08d86a824" ||
-		locked.TypeScript.Integrity != "sha512-STHv/LxeTJaJyZkEsz0HxMxNY3Vmqflh4IZiJcmn/1XdzVRtV8Mte5AKbyNycK4eNav8/B20ThkzVxi2E8jmEg==" {
+		locked.TypeScript.Version != "2.13.2" ||
+		locked.TypeScript.Tag != "v2.13.2" ||
+		locked.TypeScript.Commit != "15094d056afa83d68ad3731cdaba7b9965962d3b" ||
+		locked.TypeScript.Integrity != "sha512-In+QiV+B2u5O4vC1TVTxRojsy+aFI8wdFJOUC7x9n2MdUzpRv6G2mR1O8kxAYhoIChVyTrrfTbi/cCcumWgqSQ==" {
 		t.Fatalf("unexpected TypeScript lock: %+v", locked.TypeScript)
 	}
 	if locked.Rust.Package != "agent-client-protocol" ||
 		locked.Rust.Repository != "https://github.com/agentclientprotocol/rust-sdk" ||
-		locked.Rust.Version != "5.6.1" ||
-		locked.Rust.Tag != "v5.6.1" ||
-		locked.Rust.Commit != "4656755a625c6747ecde84b3358a0a9e8af9f9b0" ||
-		locked.Rust.Checksum != "e2889673b9bc92e57857cb780f5431b684840c78a95a8edaa4afc00293d10dda" ||
+		locked.Rust.Version != "5.7.0" ||
+		locked.Rust.Tag != "v5.7.0" ||
+		locked.Rust.Commit != "1e6f090ed714158e0cdda63eb3f01a6362c69f0b" ||
+		locked.Rust.Checksum != "2c4dfa7e2d3e5f1fe28b43dcf5f14c2df1d8117aab9cf126e477d5a66459b04c" ||
 		locked.Rust.Toolchain != "1.88.0" {
 		t.Fatalf("unexpected Rust lock: %+v", locked.Rust)
 	}

@@ -9,6 +9,7 @@ const ProtocolVersionNumber = 2
 const (
 	AgentMethodAuthLogin              = "auth/login"
 	AgentMethodAuthLogout             = "auth/logout"
+	AgentMethodAuthStatus             = "auth/status"
 	AgentMethodInitialize             = "initialize"
 	AgentMethodSessionCancel          = "session/cancel"
 	AgentMethodSessionClose           = "session/close"
@@ -24,6 +25,7 @@ const (
 
 // Client method names
 const (
+	ClientMethodAuthStatusUpdate         = "auth/status_update"
 	ClientMethodElicitationComplete      = "elicitation/complete"
 	ClientMethodElicitationCreate        = "elicitation/create"
 	ClientMethodSessionRequestPermission = "session/request_permission"

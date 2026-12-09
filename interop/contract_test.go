@@ -103,6 +103,23 @@ func TestContractMatrix(t *testing.T) {
 								}
 							}
 
+							if method == acp.ClientMethodAuthStatusUpdate {
+								var typed any = new(acp.AuthStatusUpdateNotification)
+								if c.Version == 2 {
+									typed = new(v2.AuthStatusUpdateNotification)
+								}
+								if err := json.Unmarshal(raw, typed); err != nil {
+									return nil, acp.NewInvalidParams(err.Error())
+								}
+								var update contract.Object
+								if err := json.Unmarshal(raw, &update); err != nil {
+									return nil, acp.NewInvalidParams(err.Error())
+								}
+								mu.Lock()
+								updates = append(updates, update)
+								mu.Unlock()
+								return nil, nil
+							}
 							if method == "session/update" {
 								if c.Version == 2 {
 									var typed v2.UpdateSessionNotification

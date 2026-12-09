@@ -50,6 +50,13 @@ impl Engine {
             invalid()
         }
     }
+    fn auth_status(&self) -> Value {
+        if self.logged_in {
+            json!({"state":"authenticated","accounts":[{"label":"Fixture","active":true}],"_meta":{"fixture":true}})
+        } else {
+            json!({"state":"unauthenticated"})
+        }
+    }
     pub fn handle(&mut self, method: &str, p: &Value) -> Result<(Value, Vec<Value>), Error> {
         let done = |v| Ok((v, vec![]));
         if ["no-session", "null-session"].contains(&self.profile.as_str())
@@ -59,6 +66,18 @@ impl Engine {
         }
         match method {
             "initialize" => {
+                if self.profile == "auth-status" {
+                    let capabilities = json!({"auth":{"status":{}}});
+                    return if self.version == 2 {
+                        done(
+                            json!({"protocolVersion":2,"info":{"name":"rust-contract","version":"1"},"capabilities":capabilities,"authMethods":[{"type":"agent","methodId":"fixture","name":"Fixture"}]}),
+                        )
+                    } else {
+                        done(
+                            json!({"protocolVersion":1,"agentCapabilities":capabilities,"authMethods":[{"id":"fixture","name":"Fixture"}]}),
+                        )
+                    };
+                }
                 let mut caps = json!({});
                 match self.profile.as_str() {
                     "full" => caps["systemPrompt"] = json!({"mode":{"override":{}}}),
@@ -86,11 +105,16 @@ impl Engine {
                 }
             }
             "_interop/flush" => Ok((json!({}), std::mem::take(&mut self.pending))),
-            "auth/login" => {
+            "auth/status" if self.profile == "auth-status" => done(self.auth_status()),
+            "authenticate" | "auth/login" => {
                 if p["methodId"] != "fixture" {
                     return Err(invalid());
                 };
+                let changed = !self.logged_in;
                 self.logged_in = true;
+                if changed && self.profile == "auth-status" {
+                    return Ok((json!({}), vec![self.auth_status()]));
+                }
                 done(json!({}))
             }
             "auth/logout" => {
@@ -359,6 +383,8 @@ pub fn validate_wire(version: u16, method: &str, params: &Value) -> Result<(), E
             "session/close" => decode!(s::CloseSessionRequest),
             "session/delete" => decode!(s::DeleteSessionRequest),
             "auth/login" => decode!(s::LoginAuthRequest),
+            "auth/status" => decode!(s::AuthStatusRequest),
+            "auth/status_update" => decode!(s::AuthStatusUpdateNotification),
             "auth/logout" => decode!(s::LogoutAuthRequest),
             "session/set_config_option" => decode!(s::SetSessionConfigOptionRequest),
             "tool_call/cancel" => decode!(s::CancelToolCallRequest),
@@ -375,6 +401,9 @@ pub fn validate_wire(version: u16, method: &str, params: &Value) -> Result<(), E
             "initialize" => decode!(s::InitializeRequest),
             "session/new" => decode!(s::NewSessionRequest),
             "session/load" => decode!(s::LoadSessionRequest),
+            "authenticate" => decode!(s::AuthenticateRequest),
+            "auth/status" => decode!(s::AuthStatusRequest),
+            "auth/status_update" => decode!(s::AuthStatusUpdateNotification),
             "session/resume" => decode!(s::ResumeSessionRequest),
             "session/set_config_option" => decode!(s::SetSessionConfigOptionRequest),
             _ => Ok(()),
