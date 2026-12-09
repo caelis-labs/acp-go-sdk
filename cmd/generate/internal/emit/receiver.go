@@ -45,9 +45,6 @@ func displayRecoveryProperties(schema *load.Schema, def *load.Definition) []stri
 		return names
 	}
 	switch {
-	case def == schema.Defs["AgentAuthCapabilities"]:
-		// A malformed status capability must not imply support.
-		names = []string{"status"}
 	case def.XMethod == "initialize" && p["authMethods"] != nil:
 		// Dropping an unusable terminal auth method must not turn it into
 		// agent auth or prevent the client from using a valid sibling method.
@@ -83,6 +80,14 @@ func displayRecoveryProperties(schema *load.Schema, def *load.Definition) []stri
 }
 
 func emitDisplayRecoveryDecode(g *Group, schema *load.Schema, def *load.Definition) {
+	if schema.Version == 1 && def == schema.Defs["AgentCapabilities"] {
+		if auth := schema.Defs["AgentAuthCapabilities"]; auth != nil {
+			if status := auth.Properties["status"]; status != nil && status.DeserializeDefaultOnError {
+				emitAgentAuthStatusDecode(g, status)
+				return
+			}
+		}
+	}
 	names := displayRecoveryProperties(schema, def)
 	if len(names) == 0 {
 		g.If(List(Id("err")).Op(":=").Qual("encoding/json", "Unmarshal").Call(Id("b"), Op("&").Id("a")), Id("err").Op("!=").Nil()).Block(Return(Id("err")))
@@ -136,6 +141,25 @@ func emitDisplayRecoveryDecode(g *Group, schema *load.Schema, def *load.Definiti
 			}
 		})
 	}
+}
+
+// Recover a malformed status in the capability envelope while keeping the
+// stable AgentAuthCapabilities type embeddable with ordinary JSON decoding.
+func emitAgentAuthStatusDecode(g *Group, status *load.Definition) {
+	g.Var().Id("raw").Struct(
+		Id("Alias"),
+		Id("Auth").Struct(
+			Id("AgentAuthCapabilities"),
+			Id("Status").Qual("encoding/json", "RawMessage").Tag(map[string]string{"json": "status"}),
+		).Tag(map[string]string{"json": "auth"}),
+	)
+	g.If(List(Id("err")).Op(":=").Qual("encoding/json", "Unmarshal").Call(Id("b"), Op("&").Id("raw")), Id("err").Op("!=").Nil()).Block(Return(Id("err")))
+	g.Id("a").Op("=").Id("raw").Dot("Alias")
+	g.Id("a").Dot("Auth").Op("=").Id("raw").Dot("Auth").Dot("AgentAuthCapabilities")
+	g.Var().Id("status").Add(jenTypeForProperty("status", status))
+	g.If(Id("raw").Dot("Auth").Dot("Status").Op("!=").Nil().Op("&&").Qual("encoding/json", "Unmarshal").Call(Id("raw").Dot("Auth").Dot("Status"), Op("&").Id("status")).Op("==").Nil()).Block(
+		Id("a").Dot("Auth").Dot("Status").Op("=").Id("status"),
+	)
 }
 
 func strictReceiverProperties(def *load.Definition) []string {

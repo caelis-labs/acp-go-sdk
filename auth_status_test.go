@@ -36,21 +36,69 @@ func TestAuthStatusReceiverSemantics(t *testing.T) {
 	}
 }
 
-func TestAuthStatusCapabilityAndSpeedCategory(t *testing.T) {
+func TestAgentAuthCapabilitiesEmbedded(t *testing.T) {
+	var extended struct {
+		acp.AgentAuthCapabilities
+		Provider string `json:"provider"`
+	}
+	const wire = `{"provider":"example","status":{},"logout":{},"_meta":{"extension":true}}`
+	if err := json.Unmarshal([]byte(wire), &extended); err != nil {
+		t.Fatal(err)
+	}
+	if extended.Provider != "example" || extended.Status == nil || extended.Logout == nil || string(extended.Meta["extension"]) != "true" {
+		t.Fatalf("decoded %+v, want provider and embedded capabilities from %s", extended, wire)
+	}
+}
+
+func TestStableAgentAuthCapabilitiesDirectDecode(t *testing.T) {
+	var auth acp.AgentAuthCapabilities
+	checkAuthWireRoundTrip(t, &auth, `{"status":{},"logout":{},"_meta":{"extension":true}}`, `{"status":{},"logout":{},"_meta":{"extension":true}}`)
+	for _, wire := range []string{`{}`, `null`} {
+		if err := json.Unmarshal([]byte(wire), &auth); err != nil {
+			t.Fatal(err)
+		}
+		if auth.Status == nil || auth.Logout == nil || string(auth.Meta["extension"]) != "true" {
+			t.Fatalf("decoding %s cleared existing capabilities: %+v", wire, auth)
+		}
+	}
+	checkAuthWireRoundTrip(t, &auth, `{"status":null}`, `{"logout":{},"_meta":{"extension":true}}`)
+	if err := json.Unmarshal([]byte(`{"status":true}`), &auth); err == nil {
+		t.Fatal("direct decoding accepted a malformed status capability")
+	}
+}
+
+func TestAuthStatusCapabilityAdvertisement(t *testing.T) {
 	for _, wire := range []string{`{}`, `{"status":null}`, `{"status":true}`, `{"status":{}}`} {
-		var stable acp.AgentAuthCapabilities
+		var stable acp.AgentCapabilities
 		var draft v2.AgentAuthCapabilities
-		if err := json.Unmarshal([]byte(wire), &stable); err != nil {
+		if err := json.Unmarshal([]byte(`{"auth":`+wire+`}`), &stable); err != nil {
 			t.Fatal(err)
 		}
 		if err := json.Unmarshal([]byte(wire), &draft); err != nil {
 			t.Fatal(err)
 		}
 		want := wire == `{"status":{}}`
-		if (stable.Status != nil) != want || (draft.Status != nil) != want {
-			t.Fatalf("auth.status support for %s: stable=%v draft=%v", wire, stable.Status != nil, draft.Status != nil)
+		if (stable.Auth.Status != nil) != want || (draft.Status != nil) != want {
+			t.Fatalf("auth.status support for %s: stable=%v draft=%v", wire, stable.Auth.Status != nil, draft.Status != nil)
 		}
 	}
+
+	var stable acp.AgentCapabilities
+	const wire = `{"auth":{"status":true,"logout":{},"_meta":{"number":9007199254740993}},"loadSession":true}`
+	if err := json.Unmarshal([]byte(wire), &stable); err != nil {
+		t.Fatal(err)
+	}
+	if stable.Auth.Status != nil || stable.Auth.Logout == nil || string(stable.Auth.Meta["number"]) != "9007199254740993" || !stable.LoadSession {
+		t.Fatalf("decoding malformed status lost sibling capabilities: %+v", stable)
+	}
+	for _, wire := range []string{`{"auth":true}`, `{"auth":{"logout":true}}`, `{"auth":{"_meta":true}}`} {
+		if err := json.Unmarshal([]byte(wire), &stable); err == nil {
+			t.Fatalf("accepted malformed capability in %s", wire)
+		}
+	}
+}
+
+func TestSessionConfigOptionSpeedCategory(t *testing.T) {
 	for _, category := range []any{acp.SessionConfigOptionCategorySpeed, v2.SessionConfigOptionCategorySpeed} {
 		got, err := json.Marshal(category)
 		if err != nil || string(got) != `"speed"` {

@@ -32,32 +32,6 @@ type AgentAuthCapabilities struct {
 	Status *AuthStatusCapabilities `json:"status,omitempty"`
 }
 
-func (v *AgentAuthCapabilities) UnmarshalJSON(b []byte) error {
-	*v = AgentAuthCapabilities{}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(b, &m); err != nil {
-		return err
-	}
-	type Alias AgentAuthCapabilities
-	var a Alias
-	var raw struct {
-		Alias
-		Status json.RawMessage `json:"status"`
-	}
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return err
-	}
-	a = raw.Alias
-	{
-		var value *AuthStatusCapabilities
-		if json.Unmarshal(raw.Status, &value) == nil {
-			a.Status = value
-		}
-	}
-	*v = AgentAuthCapabilities(a)
-	return nil
-}
-
 // Capabilities supported by the agent.
 //
 // Advertised during initialization to inform the client about
@@ -108,8 +82,21 @@ func (v *AgentCapabilities) UnmarshalJSON(b []byte) error {
 	}
 	type Alias AgentCapabilities
 	var a Alias
-	if err := json.Unmarshal(b, &a); err != nil {
+	var raw struct {
+		Alias
+		Auth struct {
+			AgentAuthCapabilities
+			Status json.RawMessage `json:"status"`
+		} `json:"auth"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
+	}
+	a = raw.Alias
+	a.Auth = raw.Auth.AgentAuthCapabilities
+	var status *AuthStatusCapabilities
+	if raw.Auth.Status != nil && json.Unmarshal(raw.Auth.Status, &status) == nil {
+		a.Auth.Status = status
 	}
 	{
 		_rm, _ok := m["auth"]
