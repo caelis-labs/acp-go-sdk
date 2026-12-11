@@ -1,10 +1,10 @@
 {
   "repository": "https://github.com/agentclientprotocol/agent-client-protocol",
-  "tag": "schema-v1.36.1",
-  "tagObject": "cb068cf50be4832de6bba3e0a0dd8d92946524d1",
-  "commit": "791a6153d3299e40d4e86e3a92e2e336c0ea7e77",
+  "tag": "schema-v1.37.0",
+  "tagObject": "e5a6108f14bd86c65f24c84fb740a2c3146168cc",
+  "commit": "e77d2c924254338fc80940396a8151d361fba1c1",
   "assets": {
-    "meta.json": "22157e3976b2bbfac82668b7eace4c4c2d8849c70f521dd5bd1b0065a91be803",
-    "schema.json": "09c59ac111163d25bc2e4af34c0bfc1c755aa75a3798608ef235e69a1d22815c"
+    "meta.json": "06dd5363b23e01659e0a9e4b40a72e08eb79d4289c383c8fac39db550a05bdba",
+    "schema.json": "9884967c09cb05f9711b350cfade59fd6517536e6348912c8b0e14ae3e8e446e"
   }
 }

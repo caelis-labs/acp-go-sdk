@@ -91,6 +91,7 @@ class Engine {
       else if (profile === "append") caps.systemPrompt = {};
       else if (profile === "full")
         caps.systemPrompt = { mode: { override: {} } };
+      else if (profile === "session-title") caps.title = {};
       if (version === 2) {
         if (["no-session", "null-session"].includes(profile))
           return done({
@@ -111,6 +112,7 @@ class Engine {
       }
       caps.list = {};
       caps.resume = {};
+      if (profile === "session-title") caps.close = {};
       return done({
         protocolVersion: 1,
         agentCapabilities: { loadSession: true, sessionCapabilities: caps },
@@ -248,8 +250,17 @@ class Engine {
       return done({
         sessions: Object.keys(this.sessions)
           .sort()
-          .map((sessionId) => ({ sessionId, cwd: "/tmp" })),
+          .map((sessionId) => ({ sessionId, cwd: "/tmp", title: this.sessions[sessionId].title })),
       });
+    if (method === "session/set_title") {
+      if (profile !== "session-title") throw sdk.RequestError.methodNotFound(method);
+      const s = this.sessions[p.sessionId];
+      if (!s) throw new sdk.RequestError(-32002, "Session not found");
+      const title = p.title.trim();
+      if (!title) this.reject();
+      s.title = title;
+      return done({ title, _meta: p._meta });
+    }
     if (["session/close", "session/delete"].includes(method)) {
       const s = this.sessions[p.sessionId];
       if (!s) this.missing();
@@ -354,13 +365,14 @@ const methods = [
   "session/new",
   "session/resume",
   "session/list",
+  "session/close",
+  "session/set_title",
   "session/set_config_option",
   "_interop/inspect",
   "_interop/flush",
   ...(version === 1
     ? ["session/load", "authenticate"]
     : [
-        "session/close",
         "session/delete",
         "session/prompt",
         "tool_call/cancel",

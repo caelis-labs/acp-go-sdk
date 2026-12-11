@@ -58,6 +58,8 @@ func jAgentAssert(binding ir.MethodBinding, methodName, paramType, respType stri
 		return jNamedAssert(Id("a").Dot("agent"), "closer", "AgentSessionCloser")
 	case ir.BindAgentSessionDeleter:
 		return jNamedAssert(Id("a").Dot("agent"), "deleter", "AgentSessionDeleter")
+	case ir.BindAgentSessionTitle:
+		return jNamedAssert(Id("a").Dot("agent"), "titleSetter", "AgentSessionTitle")
 	case ir.BindAgentSessionLister:
 		return jNamedAssert(Id("a").Dot("agent"), "lister", "AgentSessionLister")
 	case ir.BindAgentSessionResumer:

@@ -327,3 +327,9 @@ func (c *ClientSideConnection) SetSessionMode(ctx context.Context, params SetSes
 	resp, err := SendRequest[SetSessionModeResponse](c.conn, ctx, AgentMethodSessionSetMode, params)
 	return resp, err
 }
+
+// SetSessionTitle sets the title of a session on an Agent that advertised sessionCapabilities.title.
+func (c *ClientSideConnection) SetSessionTitle(ctx context.Context, params SetSessionTitleRequest) (SetSessionTitleResponse, error) {
+	resp, err := SendRequest[SetSessionTitleResponse](c.conn, ctx, AgentMethodSessionSetTitle, params)
+	return resp, err
+}

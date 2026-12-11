@@ -88,6 +88,10 @@ func (v *AgentCapabilities) UnmarshalJSON(b []byte) error {
 			AgentAuthCapabilities
 			Status json.RawMessage `json:"status"`
 		} `json:"auth"`
+		SessionCapabilities struct {
+			SessionCapabilities
+			Title json.RawMessage `json:"title"`
+		} `json:"sessionCapabilities"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
@@ -97,6 +101,11 @@ func (v *AgentCapabilities) UnmarshalJSON(b []byte) error {
 	var status *AuthStatusCapabilities
 	if raw.Auth.Status != nil && json.Unmarshal(raw.Auth.Status, &status) == nil {
 		a.Auth.Status = status
+	}
+	a.SessionCapabilities = raw.SessionCapabilities.SessionCapabilities
+	var title *SessionTitleCapabilities
+	if raw.SessionCapabilities.Title != nil && json.Unmarshal(raw.SessionCapabilities.Title, &title) == nil {
+		a.SessionCapabilities.Title = title
 	}
 	{
 		_rm, _ok := m["auth"]
@@ -10220,6 +10229,14 @@ type SessionCapabilities struct {
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
 	// Supplying '{}' means the agent supports 'systemPrompt' in 'append' mode.
 	SystemPrompt *SessionSystemPromptCapabilities `json:"systemPrompt,omitempty"`
+	// Whether the Agent supports 'session/set_title'.
+	//
+	// Optional. Omitted or 'null' both mean the Agent does not advertise support.
+	// Supplying '{}' means Clients can set session titles.
+	//
+	// Agents report titles through 'session/list' and 'session_info_update' whether or not
+	// they advertise this capability.
+	Title *SessionTitleCapabilities `json:"title,omitempty"`
 }
 
 // Capabilities for the 'session/close' method.
@@ -11731,6 +11748,46 @@ type SessionSystemPromptOverrideCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
 	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+}
+
+// Capabilities for the 'session/set_title' method.
+//
+// Supplying '{}' means Clients can set session titles.
+//
+// See protocol docs: [Checking support](https://agentclientprotocol.com/protocol/v1/session-titles#checking-support)
+type SessionTitleCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+}
+
+func (v *SessionTitleCapabilities) UnmarshalJSON(b []byte) error {
+	*v = SessionTitleCapabilities{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	type Alias SessionTitleCapabilities
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = SessionTitleCapabilities(a)
+	return nil
 }
 
 // Different types of updates that can be sent during session processing.
@@ -14779,6 +14836,138 @@ func (v *SetSessionModeResponse) Validate() error {
 	return nil
 }
 
+// Request parameters for setting the title of a session.
+//
+// Only available if the Agent supports the 'sessionCapabilities.title' capability.
+//
+// The session does not need to be active on the connection, so Clients can rename sessions
+// they found through 'session/list'. A session that does not exist gets '-32002'.
+//
+// The Agent responds once it has stored the title. After that, the Agent SHOULD NOT
+// replace the title with one it generates.
+//
+// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v1/session-titles#setting-a-title)
+type SetSessionTitleRequest struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// The ID of the session to rename.
+	SessionId SessionId `json:"sessionId"`
+	// The new title for the session.
+	//
+	// Required and non-null. The Agent MAY normalize the title before storing it, for
+	// example by trimming whitespace or truncating it. A title the Agent doesn't accept,
+	// including one that is empty after normalization, gets '-32602'.
+	Title string `json:"title"`
+}
+
+func (v *SetSessionTitleRequest) UnmarshalJSON(b []byte) error {
+	*v = SetSessionTitleRequest{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["sessionId"]
+		if !ok {
+			return fmt.Errorf("sessionId is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("sessionId must not be null")
+		}
+	}
+	{
+		raw, ok := m["title"]
+		if !ok {
+			return fmt.Errorf("title is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("title must not be null")
+		}
+	}
+	type Alias SetSessionTitleRequest
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = SetSessionTitleRequest(a)
+	return nil
+}
+
+func (v *SetSessionTitleRequest) Validate() error {
+	return nil
+}
+
+// Response from setting the title of a session.
+//
+// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v1/session-titles#setting-a-title)
+type SetSessionTitleResponse struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// The title the Agent stored.
+	//
+	// It differs from the requested title if the Agent normalized it. Clients SHOULD
+	// display this value rather than the one they sent.
+	Title string `json:"title"`
+}
+
+func (v *SetSessionTitleResponse) UnmarshalJSON(b []byte) error {
+	*v = SetSessionTitleResponse{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["title"]
+		if !ok {
+			return fmt.Errorf("title is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("title must not be null")
+		}
+	}
+	type Alias SetSessionTitleResponse
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = SetSessionTitleResponse(a)
+	return nil
+}
+
+func (v *SetSessionTitleResponse) Validate() error {
+	return nil
+}
+
 // Current foreground-work state of a reusable child session.
 //
 // Each update is a whole-object snapshot. Idle does not terminate the child.
@@ -17100,6 +17289,22 @@ type AgentSessionDeleter interface {
 	//
 	// Only available if the Agent supports the 'sessionCapabilities.delete' capability.
 	DeleteSession(ctx context.Context, params DeleteSessionRequest) (DeleteSessionResponse, error)
+}
+
+// AgentSessionTitle defines optional session title support. Implement and advertise the title capability to enable it.
+type AgentSessionTitle interface {
+	// Request parameters for setting the title of a session.
+	//
+	// Only available if the Agent supports the 'sessionCapabilities.title' capability.
+	//
+	// The session does not need to be active on the connection, so Clients can rename sessions
+	// they found through 'session/list'. A session that does not exist gets '-32002'.
+	//
+	// The Agent responds once it has stored the title. After that, the Agent SHOULD NOT
+	// replace the title with one it generates.
+	//
+	// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v1/session-titles#setting-a-title)
+	SetSessionTitle(ctx context.Context, params SetSessionTitleRequest) (SetSessionTitleResponse, error)
 }
 
 // AgentSessionLister defines optional session list support.

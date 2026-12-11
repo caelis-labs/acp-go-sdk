@@ -35,6 +35,7 @@ type Session struct {
 	Permissions string `json:"permissions"`
 	McpServers  any    `json:"mcpServers"`
 	Active      bool   `json:"active"`
+	title       string
 	promptKeys  map[string]string
 }
 type Engine struct {
@@ -84,6 +85,8 @@ func (e *Engine) Handle(method string, p Object) (any, []Object, *acp.RequestErr
 			caps["systemPrompt"] = Object{}
 		case "full":
 			caps["systemPrompt"] = Object{"mode": Object{"override": Object{}}}
+		case "session-title":
+			caps["title"] = Object{}
 		}
 		if e.Version == 2 {
 			if e.Profile == "no-session" {
@@ -98,6 +101,9 @@ func (e *Engine) Handle(method string, p Object) (any, []Object, *acp.RequestErr
 		}
 		caps["list"] = Object{}
 		caps["resume"] = Object{}
+		if e.Profile == "session-title" {
+			caps["close"] = Object{}
+		}
 		return Object{"protocolVersion": 1, "agentCapabilities": Object{"loadSession": true, "sessionCapabilities": caps}}, nil, nil
 	case "_interop/flush":
 		updates := e.Pending
@@ -229,9 +235,33 @@ func (e *Engine) Handle(method string, p Object) (any, []Object, *acp.RequestErr
 		sort.Strings(ids)
 		sessions := []any{}
 		for _, id := range ids {
-			sessions = append(sessions, Object{"sessionId": id, "cwd": "/tmp"})
+			info := Object{"sessionId": id, "cwd": "/tmp"}
+			if title := e.Sessions[id].title; title != "" {
+				info["title"] = title
+			}
+			sessions = append(sessions, info)
 		}
 		return Object{"sessions": sessions}, nil, nil
+	case "session/set_title":
+		if e.Profile != "session-title" {
+			return nil, nil, acp.NewMethodNotFound(method)
+		}
+		id, _ := p["sessionId"].(string)
+		s := e.Sessions[id]
+		if s == nil {
+			return nil, nil, &acp.RequestError{Code: -32002, Message: "Session not found"}
+		}
+		title, _ := p["title"].(string)
+		title = strings.TrimSpace(title)
+		if title == "" {
+			return nil, nil, invalid()
+		}
+		s.title = title
+		response := Object{"title": title}
+		if meta, ok := p["_meta"].(map[string]any); ok {
+			response["_meta"] = meta
+		}
+		return response, nil, nil
 	case "session/close", "session/delete":
 		id, _ := p["sessionId"].(string)
 		s := e.Sessions[id]
@@ -347,6 +377,8 @@ func Decode(version int, method string, raw json.RawMessage) (Object, *acp.Reque
 			target = new(v2.CloseSessionRequest)
 		case "session/delete":
 			target = new(v2.DeleteSessionRequest)
+		case "session/set_title":
+			target = new(v2.SetSessionTitleRequest)
 		case "tool_call/cancel":
 			target = new(v2.CancelToolCallRequest)
 		case "terminal/cancel":
@@ -376,6 +408,10 @@ func Decode(version int, method string, raw json.RawMessage) (Object, *acp.Reque
 			target = new(acp.LoadSessionRequest)
 		case "session/resume":
 			target = new(acp.ResumeSessionRequest)
+		case "session/close":
+			target = new(acp.CloseSessionRequest)
+		case "session/set_title":
+			target = new(acp.SetSessionTitleRequest)
 		case "session/set_config_option":
 			target = new(acp.SetSessionConfigOptionRequest)
 		}

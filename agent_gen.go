@@ -334,6 +334,29 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 			return nil, toReqErr(err)
 		}
 		return resp, nil
+	case AgentMethodSessionSetTitle:
+		if requestErr := requireInboundKind(ctx, InboundRequest, method); requestErr != nil {
+			return nil, requestErr
+		}
+		if len(bytes.TrimSpace(params)) == 0 || bytes.Equal(bytes.TrimSpace(params), []byte("null")) {
+			params = json.RawMessage("{}")
+		}
+		var p SetSessionTitleRequest
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		if err := p.Validate(); err != nil {
+			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		titleSetter, ok := a.agent.(AgentSessionTitle)
+		if !ok {
+			return nil, NewMethodNotFound(method)
+		}
+		resp, err := titleSetter.SetSessionTitle(ctx, p)
+		if err != nil {
+			return nil, toReqErr(err)
+		}
+		return resp, nil
 	default:
 		return nil, NewMethodNotFound(method)
 	}

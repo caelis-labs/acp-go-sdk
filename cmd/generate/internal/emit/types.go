@@ -704,6 +704,7 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 	agentLoaderMethods := []Code{}
 	agentSessionCloserMethods := []Code{}
 	agentSessionDeleterMethods := []Code{}
+	agentSessionTitleMethods := []Code{}
 	agentSessionListerMethods := []Code{}
 	agentSessionResumerMethods := []Code{}
 	agentSessionConfigMethods := []Code{}
@@ -735,6 +736,8 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 			target = &agentSessionCloserMethods
 		case ir.BindAgentSessionDeleter:
 			target = &agentSessionDeleterMethods
+		case ir.BindAgentSessionTitle:
+			target = &agentSessionTitleMethods
 		case ir.BindAgentSessionLister:
 			target = &agentSessionListerMethods
 		case ir.BindAgentSessionResumer:
@@ -795,6 +798,10 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 	if len(agentSessionDeleterMethods) > 0 {
 		f.Comment("AgentSessionDeleter defines optional session delete support.")
 		f.Type().Id("AgentSessionDeleter").Interface(agentSessionDeleterMethods...)
+	}
+	if len(agentSessionTitleMethods) > 0 {
+		f.Comment("AgentSessionTitle defines optional session title support. Implement and advertise the title capability to enable it.")
+		f.Type().Id("AgentSessionTitle").Interface(agentSessionTitleMethods...)
 	}
 	if len(agentSessionListerMethods) > 0 {
 		f.Comment("AgentSessionLister defines optional session list support.")

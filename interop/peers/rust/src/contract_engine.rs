@@ -83,6 +83,7 @@ impl Engine {
                     "full" => caps["systemPrompt"] = json!({"mode":{"override":{}}}),
                     "append" => caps["systemPrompt"] = json!({}),
                     "null" => caps["systemPrompt"] = Value::Null,
+                    "session-title" => caps["title"] = json!({}),
                     _ => {}
                 };
                 if self.version == 2 {
@@ -99,6 +100,9 @@ impl Engine {
                 } else {
                     caps["list"] = json!({});
                     caps["resume"] = json!({});
+                    if self.profile == "session-title" {
+                        caps["close"] = json!({});
+                    }
                     done(
                         json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":caps}}),
                     )
@@ -221,9 +225,37 @@ impl Engine {
                     done(json!({}))
                 }
             }
-            "session/list" => done(
-                json!({"sessions":self.sessions.keys().map(|id|json!({"sessionId":id,"cwd":"/tmp"})).collect::<Vec<_>>()}),
-            ),
+            "session/list" => {
+                let sessions: Vec<_> = self
+                    .sessions
+                    .iter()
+                    .map(|(id, session)| {
+                        let mut info = json!({"sessionId":id,"cwd":"/tmp"});
+                        if let Some(title) = session.get("title") {
+                            info["title"] = title.clone();
+                        }
+                        info
+                    })
+                    .collect();
+                done(json!({"sessions":sessions}))
+            }
+            "session/set_title" if self.profile == "session-title" => {
+                let id = p["sessionId"].as_str().ok_or_else(invalid)?;
+                let session = self
+                    .sessions
+                    .get_mut(id)
+                    .ok_or_else(|| Error::new(-32002, "Session not found"))?;
+                let title = p["title"].as_str().ok_or_else(invalid)?.trim();
+                if title.is_empty() {
+                    return Err(invalid());
+                }
+                session["title"] = json!(title);
+                let mut response = json!({"title":title});
+                if let Some(meta) = p.get("_meta") {
+                    response["_meta"] = meta.clone();
+                }
+                done(response)
+            }
             "session/close" | "session/delete" => {
                 let id = p["sessionId"].as_str().ok_or_else(invalid)?;
                 if !self.sessions.contains_key(id) {
@@ -382,6 +414,7 @@ pub fn validate_wire(version: u16, method: &str, params: &Value) -> Result<(), E
             "session/list" => decode!(s::ListSessionsRequest),
             "session/close" => decode!(s::CloseSessionRequest),
             "session/delete" => decode!(s::DeleteSessionRequest),
+            "session/set_title" => decode!(s::SetSessionTitleRequest),
             "auth/login" => decode!(s::LoginAuthRequest),
             "auth/status" => decode!(s::AuthStatusRequest),
             "auth/status_update" => decode!(s::AuthStatusUpdateNotification),
@@ -405,6 +438,8 @@ pub fn validate_wire(version: u16, method: &str, params: &Value) -> Result<(), E
             "auth/status" => decode!(s::AuthStatusRequest),
             "auth/status_update" => decode!(s::AuthStatusUpdateNotification),
             "session/resume" => decode!(s::ResumeSessionRequest),
+            "session/close" => decode!(s::CloseSessionRequest),
+            "session/set_title" => decode!(s::SetSessionTitleRequest),
             "session/set_config_option" => decode!(s::SetSessionConfigOptionRequest),
             _ => Ok(()),
         }

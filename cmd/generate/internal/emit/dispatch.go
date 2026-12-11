@@ -252,6 +252,9 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 			if mi.Method == "auth/status" {
 				fClient.Comment("AuthStatus queries an Agent that advertised auth.status during initialization.")
 			}
+			if mi.Method == "session/set_title" {
+				fClient.Comment("SetSessionTitle sets the title of a session on an Agent that advertised sessionCapabilities.title.")
+			}
 			if ir.IsNullResponse(schema.Defs[respName]) {
 				fClient.Func().Params(Id("c").Op("*").Id("ClientSideConnection")).Id(strings.TrimSuffix(mi.Req, "Request")).
 					Params(Id("ctx").Qual("context", "Context"), Id("params").Id(mi.Req)).Error().
