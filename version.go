@@ -7,9 +7,9 @@ const (
 
 	// SchemaArtifactVersion is the exact official JSON Schema release used to
 	// generate the stable root package.
-	SchemaArtifactVersion = "1.36.1"
+	SchemaArtifactVersion = "1.37.0"
 
 	// SchemaTag and SchemaCommit identify the immutable upstream source.
-	SchemaTag    = "schema-v1.36.1"
-	SchemaCommit = "791a6153d3299e40d4e86e3a92e2e336c0ea7e77"
+	SchemaTag    = "schema-v1.37.0"
+	SchemaCommit = "e77d2c924254338fc80940396a8151d361fba1c1"
 )

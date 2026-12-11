@@ -24,6 +24,8 @@
   {"sessionUpdate": "config_option_update", "configOptions": []},
   {"sessionUpdate": "session_info_update", "title": null, "_meta": {"remove": null, "nested": {"x": 1}}},
   {"sessionUpdate": "usage_update", "used": 1, "size": 10, "cost": null},
+  {"sessionUpdate": "usage_update", "used": null},
+  {"sessionUpdate": "usage_update", "size": 0},
   {"sessionUpdate": "notice", "severity": "info", "title": "Contract notice"},
   {"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "in_progress"},
   {"sessionUpdate": "compaction_update", "compactionId": "c1", "summary": []},

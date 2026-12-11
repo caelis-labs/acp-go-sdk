@@ -35,6 +35,7 @@ func displayRecoveryProperties(schema *load.Schema, def *load.Definition) []stri
 	var names []string
 	p := def.Properties
 	if schema.Version == 2 || def.XMethod == "auth/status" || def.XMethod == "auth/status_update" ||
+		def.XMethod == "session/set_title" || def == schema.Defs["SessionTitleCapabilities"] ||
 		def == schema.Defs["AuthAccount"] || def == schema.Defs["AuthStatusCapabilities"] {
 		for name, prop := range p {
 			if prop.DeserializeDefaultOnError || prop.DeserializeSkipInvalidItems || ir.PrimaryType(prop) == "null" {
@@ -81,11 +82,8 @@ func displayRecoveryProperties(schema *load.Schema, def *load.Definition) []stri
 
 func emitDisplayRecoveryDecode(g *Group, schema *load.Schema, def *load.Definition) {
 	if schema.Version == 1 && def == schema.Defs["AgentCapabilities"] {
-		if auth := schema.Defs["AgentAuthCapabilities"]; auth != nil {
-			if status := auth.Properties["status"]; status != nil && status.DeserializeDefaultOnError {
-				emitAgentAuthStatusDecode(g, status)
-				return
-			}
+		if emitStableAgentCapabilitiesDecode(g, schema) {
+			return
 		}
 	}
 	names := displayRecoveryProperties(schema, def)
@@ -143,23 +141,54 @@ func emitDisplayRecoveryDecode(g *Group, schema *load.Schema, def *load.Definiti
 	}
 }
 
-// Recover a malformed status in the capability envelope while keeping the
-// stable AgentAuthCapabilities type embeddable with ordinary JSON decoding.
-func emitAgentAuthStatusDecode(g *Group, status *load.Definition) {
-	g.Var().Id("raw").Struct(
-		Id("Alias"),
-		Id("Auth").Struct(
-			Id("AgentAuthCapabilities"),
-			Id("Status").Qual("encoding/json", "RawMessage").Tag(map[string]string{"json": "status"}),
-		).Tag(map[string]string{"json": "auth"}),
-	)
+// Recover malformed optional entries in the envelope while keeping the stable
+// capability groups embeddable with ordinary JSON decoding.
+func emitStableAgentCapabilitiesDecode(g *Group, schema *load.Schema) bool {
+	type entry struct {
+		groupJSON string
+		groupType string
+		fieldJSON string
+	}
+	entries := []entry{
+		{groupJSON: "auth", groupType: "AgentAuthCapabilities", fieldJSON: "status"},
+		{groupJSON: "sessionCapabilities", groupType: "SessionCapabilities", fieldJSON: "title"},
+	}
+	fields := []Code{Id("Alias")}
+	var assignments []Code
+	for _, e := range entries {
+		group := schema.Defs[e.groupType]
+		if group == nil {
+			continue
+		}
+		prop := group.Properties[e.fieldJSON]
+		if prop == nil || !prop.DeserializeDefaultOnError {
+			continue
+		}
+		groupField := util.ToExportedField(e.groupJSON)
+		field := util.ToExportedField(e.fieldJSON)
+		fields = append(fields, Id(groupField).Struct(
+			Id(e.groupType),
+			Id(field).Qual("encoding/json", "RawMessage").Tag(map[string]string{"json": e.fieldJSON}),
+		).Tag(map[string]string{"json": e.groupJSON}))
+		assignments = append(assignments,
+			Id("a").Dot(groupField).Op("=").Id("raw").Dot(groupField).Dot(e.groupType),
+			Var().Id(e.fieldJSON).Add(jenTypeForProperty(e.fieldJSON, prop)),
+			If(Id("raw").Dot(groupField).Dot(field).Op("!=").Nil().Op("&&").
+				Qual("encoding/json", "Unmarshal").Call(Id("raw").Dot(groupField).Dot(field), Op("&").Id(e.fieldJSON)).Op("==").Nil()).Block(
+				Id("a").Dot(groupField).Dot(field).Op("=").Id(e.fieldJSON),
+			),
+		)
+	}
+	if len(assignments) == 0 {
+		return false
+	}
+	g.Var().Id("raw").Struct(fields...)
 	g.If(List(Id("err")).Op(":=").Qual("encoding/json", "Unmarshal").Call(Id("b"), Op("&").Id("raw")), Id("err").Op("!=").Nil()).Block(Return(Id("err")))
 	g.Id("a").Op("=").Id("raw").Dot("Alias")
-	g.Id("a").Dot("Auth").Op("=").Id("raw").Dot("Auth").Dot("AgentAuthCapabilities")
-	g.Var().Id("status").Add(jenTypeForProperty("status", status))
-	g.If(Id("raw").Dot("Auth").Dot("Status").Op("!=").Nil().Op("&&").Qual("encoding/json", "Unmarshal").Call(Id("raw").Dot("Auth").Dot("Status"), Op("&").Id("status")).Op("==").Nil()).Block(
-		Id("a").Dot("Auth").Dot("Status").Op("=").Id("status"),
-	)
+	for _, assignment := range assignments {
+		g.Add(assignment)
+	}
+	return true
 }
 
 func strictReceiverProperties(def *load.Definition) []string {

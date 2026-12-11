@@ -21,6 +21,7 @@ const (
 	AgentMethodSessionResume          = "session/resume"
 	AgentMethodSessionSetConfigOption = "session/set_config_option"
 	AgentMethodSessionSetMode         = "session/set_mode"
+	AgentMethodSessionSetTitle        = "session/set_title"
 )
 
 // Client method names

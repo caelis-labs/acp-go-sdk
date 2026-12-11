@@ -17260,6 +17260,14 @@ type SessionCapabilities struct {
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
 	// Supplying '{}' means the Agent supports 'systemPrompt' in 'append' mode.
 	SystemPrompt *SessionSystemPromptCapabilities `json:"systemPrompt,omitempty"`
+	// Whether the Agent supports 'session/set_title'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
+	// Supplying '{}' means Clients can set session titles.
+	//
+	// Agents report titles through 'session/list' and 'session_info_update' whether or not
+	// they advertise this capability.
+	Title *SessionTitleCapabilities `json:"title,omitempty"`
 }
 
 func (v *SessionCapabilities) UnmarshalJSON(b []byte) error {
@@ -17278,6 +17286,7 @@ func (v *SessionCapabilities) UnmarshalJSON(b []byte) error {
 		Mcp                   json.RawMessage `json:"mcp"`
 		Prompt                json.RawMessage `json:"prompt"`
 		SystemPrompt          json.RawMessage `json:"systemPrompt"`
+		Title                 json.RawMessage `json:"title"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
@@ -17317,6 +17326,12 @@ func (v *SessionCapabilities) UnmarshalJSON(b []byte) error {
 		var value *SessionSystemPromptCapabilities
 		if json.Unmarshal(raw.SystemPrompt, &value) == nil {
 			a.SystemPrompt = value
+		}
+	}
+	{
+		var value *SessionTitleCapabilities
+		if json.Unmarshal(raw.Title, &value) == nil {
+			a.Title = value
 		}
 	}
 	*v = SessionCapabilities(a)
@@ -19258,6 +19273,46 @@ func (v *SessionSystemPromptOverrideCapabilities) UnmarshalJSON(b []byte) error 
 		}
 	}
 	*v = SessionSystemPromptOverrideCapabilities(a)
+	return nil
+}
+
+// Capabilities for the 'session/set_title' method.
+//
+// Supplying '{}' means Clients can set session titles.
+//
+// See protocol docs: [Checking support](https://agentclientprotocol.com/protocol/v2/session-titles#checking-support)
+type SessionTitleCapabilities struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+}
+
+func (v *SessionTitleCapabilities) UnmarshalJSON(b []byte) error {
+	*v = SessionTitleCapabilities{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	type Alias SessionTitleCapabilities
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = SessionTitleCapabilities(a)
 	return nil
 }
 
@@ -21709,11 +21764,17 @@ type SessionUsageUpdate struct {
 	Cost          *Cost  `json:"cost,omitempty"`
 	SessionUpdate string `json:"sessionUpdate"`
 	// Total context window size in tokens.
-	Size uint64 `json:"size"`
+	//
+	// Omitted leaves the last reported size unchanged. 'null' clears it. A value replaces it.
+	Size *uint64 `json:"size,omitempty"`
 	// Tokens currently in context.
-	Used    uint64 `json:"used"`
-	hasMeta bool   `json:"-"`
-	hasCost bool   `json:"-"`
+	//
+	// Omitted leaves the last reported value unchanged. 'null' clears it. A value replaces it.
+	Used    *uint64 `json:"used,omitempty"`
+	hasMeta bool    `json:"-"`
+	hasCost bool    `json:"-"`
+	hasSize bool    `json:"-"`
+	hasUsed bool    `json:"-"`
 }
 
 func (v SessionUsageUpdate) MarshalJSON() ([]byte, error) {
@@ -21739,14 +21800,38 @@ func (v SessionUsageUpdate) MarshalJSON() ([]byte, error) {
 	} else if a.hasCost {
 		_costJSON = json.RawMessage("null")
 	}
+	var _sizeJSON json.RawMessage
+	if a.Size != nil {
+		encoded, err := json.Marshal(*a.Size)
+		if err != nil {
+			return nil, err
+		}
+		_sizeJSON = encoded
+	} else if a.hasSize {
+		_sizeJSON = json.RawMessage("null")
+	}
+	var _usedJSON json.RawMessage
+	if a.Used != nil {
+		encoded, err := json.Marshal(*a.Used)
+		if err != nil {
+			return nil, err
+		}
+		_usedJSON = encoded
+	} else if a.hasUsed {
+		_usedJSON = json.RawMessage("null")
+	}
 	return json.Marshal(struct {
 		Alias
 		Meta json.RawMessage `json:"_meta,omitempty"`
 		Cost json.RawMessage `json:"cost,omitempty"`
+		Size json.RawMessage `json:"size,omitempty"`
+		Used json.RawMessage `json:"used,omitempty"`
 	}{
 		Alias: a,
 		Cost:  _costJSON,
 		Meta:  __metaJSON,
+		Size:  _sizeJSON,
+		Used:  _usedJSON,
 	})
 }
 
@@ -21763,24 +21848,6 @@ func (v *SessionUsageUpdate) UnmarshalJSON(b []byte) error {
 		}
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return fmt.Errorf("sessionUpdate must not be null")
-		}
-	}
-	{
-		raw, ok := m["size"]
-		if !ok {
-			return fmt.Errorf("size is required")
-		}
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return fmt.Errorf("size must not be null")
-		}
-	}
-	{
-		raw, ok := m["used"]
-		if !ok {
-			return fmt.Errorf("used is required")
-		}
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return fmt.Errorf("used must not be null")
 		}
 	}
 	type Alias SessionUsageUpdate
@@ -21813,6 +21880,14 @@ func (v *SessionUsageUpdate) UnmarshalJSON(b []byte) error {
 	{
 		raw, present := m["cost"]
 		a.hasCost = present && (a.Cost != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")))
+	}
+	{
+		_, present := m["size"]
+		a.hasSize = present
+	}
+	{
+		_, present := m["used"]
+		a.hasUsed = present
 	}
 	*v = SessionUsageUpdate(a)
 	return nil
@@ -21866,6 +21941,56 @@ func (v *SessionUsageUpdate) ClearCost() {
 func (v *SessionUsageUpdate) UnsetCost() {
 	v.Cost = nil
 	v.hasCost = false
+}
+
+func (v SessionUsageUpdate) SizeState() NullableFieldState {
+	if v.Size != nil {
+		return NullableFieldValue
+	}
+	if v.hasSize {
+		return NullableFieldNull
+	}
+	return NullableFieldAbsent
+}
+
+func (v *SessionUsageUpdate) SetSize(value uint64) {
+	v.Size = &value
+	v.hasSize = true
+}
+
+func (v *SessionUsageUpdate) ClearSize() {
+	v.Size = nil
+	v.hasSize = true
+}
+
+func (v *SessionUsageUpdate) UnsetSize() {
+	v.Size = nil
+	v.hasSize = false
+}
+
+func (v SessionUsageUpdate) UsedState() NullableFieldState {
+	if v.Used != nil {
+		return NullableFieldValue
+	}
+	if v.hasUsed {
+		return NullableFieldNull
+	}
+	return NullableFieldAbsent
+}
+
+func (v *SessionUsageUpdate) SetUsed(value uint64) {
+	v.Used = &value
+	v.hasUsed = true
+}
+
+func (v *SessionUsageUpdate) ClearUsed() {
+	v.Used = nil
+	v.hasUsed = true
+}
+
+func (v *SessionUsageUpdate) UnsetUsed() {
+	v.Used = nil
+	v.hasUsed = false
 }
 
 // Information for the user that is not part of session history.
@@ -24050,32 +24175,6 @@ func (u *SessionUpdate) UnmarshalJSON(b []byte) error {
 						return errors.New("invalid variant payload")
 					}
 				}
-				{
-					raw, ok := m["size"]
-					if !ok {
-						return errors.New("invalid variant payload")
-					}
-					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-						return errors.New("invalid variant payload")
-					}
-					var value uint64
-					if json.Unmarshal(raw, &value) != nil {
-						return errors.New("invalid variant payload")
-					}
-				}
-				{
-					raw, ok := m["used"]
-					if !ok {
-						return errors.New("invalid variant payload")
-					}
-					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-						return errors.New("invalid variant payload")
-					}
-					var value uint64
-					if json.Unmarshal(raw, &value) != nil {
-						return errors.New("invalid variant payload")
-					}
-				}
 				var v SessionUsageUpdate
 				if json.Unmarshal(b, &v) != nil {
 					return errors.New("invalid variant payload")
@@ -25277,6 +25376,138 @@ func (v *SetSessionConfigOptionResponse) Validate() error {
 			return fmt.Errorf("configOptions[%d]: %w", i, err)
 		}
 	}
+	return nil
+}
+
+// Request parameters for setting the title of a session.
+//
+// Only available if the Agent supports the 'session.title' capability.
+//
+// The session does not need to be active on the connection, so Clients can rename sessions
+// they found through 'session/list'. A session that does not exist gets '-32002'.
+//
+// The Agent responds once it has stored the title. After that, the Agent SHOULD NOT
+// replace the title with one it generates.
+//
+// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v2/session-titles#setting-a-title)
+type SetSessionTitleRequest struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// The ID of the session to rename.
+	SessionId SessionId `json:"sessionId"`
+	// The new title for the session, in plain text.
+	//
+	// Required and non-null. The Agent MAY normalize the title before storing it, for
+	// example by trimming whitespace or truncating it. A title the Agent doesn't accept,
+	// including one that is empty after normalization, gets '-32602'.
+	Title string `json:"title"`
+}
+
+func (v *SetSessionTitleRequest) UnmarshalJSON(b []byte) error {
+	*v = SetSessionTitleRequest{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["sessionId"]
+		if !ok {
+			return fmt.Errorf("sessionId is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("sessionId must not be null")
+		}
+	}
+	{
+		raw, ok := m["title"]
+		if !ok {
+			return fmt.Errorf("title is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("title must not be null")
+		}
+	}
+	type Alias SetSessionTitleRequest
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = SetSessionTitleRequest(a)
+	return nil
+}
+
+func (v *SetSessionTitleRequest) Validate() error {
+	return nil
+}
+
+// Response from setting the title of a session.
+//
+// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v2/session-titles#setting-a-title)
+type SetSessionTitleResponse struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// The title the Agent stored, in plain text.
+	//
+	// It differs from the requested title if the Agent normalized it. Clients SHOULD
+	// display this value rather than the one they sent.
+	Title string `json:"title"`
+}
+
+func (v *SetSessionTitleResponse) UnmarshalJSON(b []byte) error {
+	*v = SetSessionTitleResponse{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["title"]
+		if !ok {
+			return fmt.Errorf("title is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("title must not be null")
+		}
+	}
+	type Alias SetSessionTitleResponse
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = SetSessionTitleResponse(a)
+	return nil
+}
+
+func (v *SetSessionTitleResponse) Validate() error {
 	return nil
 }
 
@@ -29590,6 +29821,10 @@ func (v *UpdateSessionNotification) Validate() error {
 }
 
 // Context window and cost update for a session.
+//
+// Omitted fields leave the last reported values unchanged. 'null' clears the
+// corresponding value. A concrete '_meta' object patches the stored metadata by
+// top-level key.
 type UsageUpdate struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted leaves the stored metadata unchanged. 'null'
@@ -29605,11 +29840,17 @@ type UsageUpdate struct {
 	// Omitted leaves the last reported cost unchanged. 'null' clears it. A value replaces it.
 	Cost *Cost `json:"cost,omitempty"`
 	// Total context window size in tokens.
-	Size uint64 `json:"size"`
+	//
+	// Omitted leaves the last reported size unchanged. 'null' clears it. A value replaces it.
+	Size *uint64 `json:"size,omitempty"`
 	// Tokens currently in context.
-	Used    uint64 `json:"used"`
-	hasMeta bool   `json:"-"`
-	hasCost bool   `json:"-"`
+	//
+	// Omitted leaves the last reported value unchanged. 'null' clears it. A value replaces it.
+	Used    *uint64 `json:"used,omitempty"`
+	hasMeta bool    `json:"-"`
+	hasCost bool    `json:"-"`
+	hasSize bool    `json:"-"`
+	hasUsed bool    `json:"-"`
 }
 
 func (v UsageUpdate) MarshalJSON() ([]byte, error) {
@@ -29636,14 +29877,38 @@ func (v UsageUpdate) MarshalJSON() ([]byte, error) {
 	} else if a.hasCost {
 		_costJSON = json.RawMessage("null")
 	}
+	var _sizeJSON json.RawMessage
+	if a.Size != nil {
+		encoded, err := json.Marshal(*a.Size)
+		if err != nil {
+			return nil, err
+		}
+		_sizeJSON = encoded
+	} else if a.hasSize {
+		_sizeJSON = json.RawMessage("null")
+	}
+	var _usedJSON json.RawMessage
+	if a.Used != nil {
+		encoded, err := json.Marshal(*a.Used)
+		if err != nil {
+			return nil, err
+		}
+		_usedJSON = encoded
+	} else if a.hasUsed {
+		_usedJSON = json.RawMessage("null")
+	}
 	return json.Marshal(struct {
 		Alias
 		Meta json.RawMessage `json:"_meta,omitempty"`
 		Cost json.RawMessage `json:"cost,omitempty"`
+		Size json.RawMessage `json:"size,omitempty"`
+		Used json.RawMessage `json:"used,omitempty"`
 	}{
 		Alias: a,
 		Cost:  _costJSON,
 		Meta:  __metaJSON,
+		Size:  _sizeJSON,
+		Used:  _usedJSON,
 	})
 }
 
@@ -29652,24 +29917,6 @@ func (v *UsageUpdate) UnmarshalJSON(b []byte) error {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(b, &m); err != nil {
 		return err
-	}
-	{
-		raw, ok := m["size"]
-		if !ok {
-			return fmt.Errorf("size is required")
-		}
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return fmt.Errorf("size must not be null")
-		}
-	}
-	{
-		raw, ok := m["used"]
-		if !ok {
-			return fmt.Errorf("used is required")
-		}
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return fmt.Errorf("used must not be null")
-		}
 	}
 	type Alias UsageUpdate
 	var a Alias
@@ -29701,6 +29948,14 @@ func (v *UsageUpdate) UnmarshalJSON(b []byte) error {
 	{
 		raw, present := m["cost"]
 		a.hasCost = present && (a.Cost != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")))
+	}
+	{
+		_, present := m["size"]
+		a.hasSize = present
+	}
+	{
+		_, present := m["used"]
+		a.hasUsed = present
 	}
 	*v = UsageUpdate(a)
 	return nil
@@ -29754,6 +30009,56 @@ func (v *UsageUpdate) ClearCost() {
 func (v *UsageUpdate) UnsetCost() {
 	v.Cost = nil
 	v.hasCost = false
+}
+
+func (v UsageUpdate) SizeState() NullableFieldState {
+	if v.Size != nil {
+		return NullableFieldValue
+	}
+	if v.hasSize {
+		return NullableFieldNull
+	}
+	return NullableFieldAbsent
+}
+
+func (v *UsageUpdate) SetSize(value uint64) {
+	v.Size = &value
+	v.hasSize = true
+}
+
+func (v *UsageUpdate) ClearSize() {
+	v.Size = nil
+	v.hasSize = true
+}
+
+func (v *UsageUpdate) UnsetSize() {
+	v.Size = nil
+	v.hasSize = false
+}
+
+func (v UsageUpdate) UsedState() NullableFieldState {
+	if v.Used != nil {
+		return NullableFieldValue
+	}
+	if v.hasUsed {
+		return NullableFieldNull
+	}
+	return NullableFieldAbsent
+}
+
+func (v *UsageUpdate) SetUsed(value uint64) {
+	v.Used = &value
+	v.hasUsed = true
+}
+
+func (v *UsageUpdate) ClearUsed() {
+	v.Used = nil
+	v.hasUsed = true
+}
+
+func (v *UsageUpdate) UnsetUsed() {
+	v.Used = nil
+	v.hasUsed = false
 }
 
 // A user message upsert.
@@ -30051,6 +30356,22 @@ type AgentSessionDeleter interface {
 	//
 	// Only available if the Agent supports the 'session.delete' capability.
 	DeleteSession(ctx context.Context, params DeleteSessionRequest) (DeleteSessionResponse, error)
+}
+
+// AgentSessionTitle defines optional session title support. Implement and advertise the title capability to enable it.
+type AgentSessionTitle interface {
+	// Request parameters for setting the title of a session.
+	//
+	// Only available if the Agent supports the 'session.title' capability.
+	//
+	// The session does not need to be active on the connection, so Clients can rename sessions
+	// they found through 'session/list'. A session that does not exist gets '-32002'.
+	//
+	// The Agent responds once it has stored the title. After that, the Agent SHOULD NOT
+	// replace the title with one it generates.
+	//
+	// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v2/session-titles#setting-a-title)
+	SetSessionTitle(ctx context.Context, params SetSessionTitleRequest) (SetSessionTitleResponse, error)
 }
 
 // AgentSessionLister defines optional session list support.

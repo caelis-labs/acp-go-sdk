@@ -165,7 +165,7 @@ async function runAgent(options: Options): Promise<void> {
         authMethods: [],
         agentInfo: {
           name: "typescript-interop-agent",
-          version: "2.13.2",
+          version: "2.14.0",
         },
       };
     })
@@ -369,7 +369,7 @@ async function runClient(options: Options): Promise<void> {
         clientCapabilities: { session: { compaction: {}, notices: {} }, plan: {}, subagents: {} },
         clientInfo: {
           name: "typescript-interop-client",
-          version: "2.13.2",
+          version: "2.14.0",
         },
       });
       observation.protocolVersion = initialized.protocolVersion;

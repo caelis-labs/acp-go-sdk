@@ -1,0 +1,16 @@
+{
+  "name": "v1-session-title",
+  "version": 1,
+  "profile": "session-title",
+  "steps": [
+    {"method": "initialize", "params": {"protocolVersion": 1}, "expect": {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"title": {}, "close": {}}}}},
+    {"method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}, "expect": {"sessionId": "s1"}},
+    {"method": "session/close", "params": {"sessionId": "s1"}, "expect": {}},
+    {"method": "session/set_title", "params": {"sessionId": "s1", "title": "  Revised title  ", "_meta": {"fixture": "rename"}}, "expect": {"title": "Revised title", "_meta": {"fixture": "rename"}}},
+    {"method": "session/set_title", "params": {"sessionId": "s1"}, "error": -32602},
+    {"method": "session/set_title", "params": {"sessionId": "s1", "title": null}, "error": -32602},
+    {"method": "session/set_title", "params": {"sessionId": "s1", "title": "   "}, "error": -32602},
+    {"method": "session/set_title", "params": {"sessionId": "missing", "title": "Title"}, "error": -32002},
+    {"method": "session/list", "params": {}, "expect": {"sessions": [{"sessionId": "s1", "title": "Revised title"}]}}
+  ]
+}

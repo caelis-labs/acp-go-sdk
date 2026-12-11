@@ -24,6 +24,7 @@ const (
 	BindAgentLoader
 	BindAgentSessionCloser
 	BindAgentSessionDeleter
+	BindAgentSessionTitle
 	BindAgentSessionLister
 	BindAgentSessionResumer
 	BindAgentSessionConfig
@@ -206,6 +207,8 @@ func classifyBinding(schema *load.Schema, mi *MethodInfo) MethodBinding {
 			return BindAgentSessionCloser
 		case "session/delete":
 			return BindAgentSessionDeleter
+		case "session/set_title":
+			return BindAgentSessionTitle
 		case "session/list":
 			return BindAgentSessionLister
 		case "session/resume":

@@ -186,6 +186,11 @@ func (c *ClientSideConnection) DeleteSession(ctx context.Context, params DeleteS
 	return acp.SendRequest[DeleteSessionResponse](c.conn, ctx, AgentMethodSessionDelete, params)
 }
 
+// SetSessionTitle sets the title of a session on an Agent that advertised session.title.
+func (c *ClientSideConnection) SetSessionTitle(ctx context.Context, params SetSessionTitleRequest) (SetSessionTitleResponse, error) {
+	return acp.SendRequest[SetSessionTitleResponse](c.conn, ctx, AgentMethodSessionSetTitle, params)
+}
+
 func (c *ClientSideConnection) SetSessionConfigOption(ctx context.Context, params SetSessionConfigOptionRequest) (SetSessionConfigOptionResponse, error) {
 	return acp.SendRequest[SetSessionConfigOptionResponse](c.conn, ctx, AgentMethodSessionSetConfigOption, params)
 }
@@ -344,6 +349,23 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 			return nil, reqErr
 		}
 		resp, err := deleter.DeleteSession(ctx, req)
+		if err != nil {
+			return nil, toRequestError(err)
+		}
+		return resp, nil
+	case AgentMethodSessionSetTitle:
+		if err := requireInboundKind(ctx, acp.InboundRequest, method); err != nil {
+			return nil, err
+		}
+		titleSetter, ok := a.agent.(AgentSessionTitle)
+		if !ok {
+			return nil, acp.NewMethodNotFound(method)
+		}
+		req, reqErr := decodeParams[SetSessionTitleRequest](params)
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		resp, err := titleSetter.SetSessionTitle(ctx, req)
 		if err != nil {
 			return nil, toRequestError(err)
 		}

@@ -11,14 +11,14 @@ Draft ACP v2 types and helpers live in the isolated `github.com/caelis-labs/acp-
 | Identity | Pinned value |
 |---|---|
 | Upstream repository | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) |
-| Schema tag | `schema-v2.0.0-beta.5` |
-| Upstream commit | `791a6153d3299e40d4e86e3a92e2e336c0ea7e77` |
-| `schema/v2/schema.json` SHA256 | `d79e13e8507c8ddff3cfdc09c8f733033629e89e8ed82f6574302431fabb7d2c` |
+| Schema tag | `schema-v2.0.0-beta.6` |
+| Upstream commit | `e77d2c924254338fc80940396a8151d361fba1c1` |
+| `schema/v2/schema.json` SHA256 | `6c644be6ba659c09916dfc18700348d64472ad0534da1c83c8ed104eeb178963` |
 <!-- upstream-pins:v2:end -->
 
 - Draft v2 tracks tagged `schema-v2*` snapshots recorded in [`schema/v2/lock.json`](../schema/v2/lock.json) and [`upstream/lock.json`](../upstream/lock.json), never unpinned commits on upstream `main`.
 - Generated stable code in the root `acp` package uses [`schema/schema.json`](../schema/schema.json) only; `schema.unstable.json` and v2 schemas are never merged into the stable package.
-- `experimental/v2` typed dispatch, decoding, and lifecycle have dedicated Go loopback coverage as well as an independent four-direction official TypeScript/Rust interoperability gate (44 draft v2 contract cases and 21 v2 wire receiver probes, plus opt-in unstable MCP-over-ACP probes; see [`interop/README.md`](../interop/README.md)). Passing draft v2 interop does not make `experimental/v2` a stable API.
+- `experimental/v2` typed dispatch, decoding, and lifecycle have dedicated Go loopback coverage as well as an independent four-direction official TypeScript/Rust interoperability gate (48 draft v2 contract cases and 21 v2 wire receiver probes, plus opt-in unstable MCP-over-ACP probes; see [`interop/README.md`](../interop/README.md)). Passing draft v2 interop does not make `experimental/v2` a stable API.
 
 ## Typed connection negotiation
 
@@ -40,6 +40,8 @@ notifications run. Stable-only callers can keep the original v1 constructors.
 
 - **Authentication status:** Agents that implement `AgentAuthStatus` advertise `capabilities.auth.status: {}` during initialization. Clients query those agents with `AuthStatus` and can implement `ClientAuthStatusUpdate` to receive full connection-wide snapshots. Omitted or null `status` means the capability is unavailable. Unknown state strings are retained on the wire and clients treat them as `unknown` when making sign-in decisions.
 
+- **Session titles:** Agents that implement `AgentSessionTitle` advertise `capabilities.session.title: {}` during initialization. Clients can call `SetSessionTitle` for existing sessions, including closed sessions, and use the stored title from the response. Omitted or null `title` in the capability object means rename is unavailable. Agents can still report titles through `session/list` and `session_info_update`.
+- **Usage counter patches:** In beta.6, `UsageUpdate` and `SessionUsageUpdate` use `*uint64` for `Used` and `Size`. Omission keeps the last value, JSON null clears it, and a concrete value replaces it, including zero. Use `UsedState` and `SizeState` to distinguish the three states. Existing full beta.5 counter reports still decode, and beta.5 receivers require both concrete counters.
 - **`session/prompt` and session state updates:** `session/prompt` returns the required `messageId` of the user message inserted into the conversation; the matching user-message update may arrive before or after that response. `running`, `idle`, `requires_action`, and `unknown` are `session/update` states.
 - **Discriminated `AvailableCommands`:** V2 new/resume responses expose optional `AvailableCommands`. Each command is a discriminated union: use its `Command` branch with `type: "command"`, or preserve unknown kinds through the raw `Other` branch. Omission, an empty array, `null`, or a non-array value advertises no initial commands; malformed entries are skipped while valid entries retain their order and command input extensions. Sending an empty list omits the optional field and never emits `null`. Later `available_commands_update` notifications replace the list; an empty array clears it.
 - **Tri-state tool-call `name`:** In v2, tool-call updates distinguish omission, explicit `null` (clear), and a string (replace) through generated `NameState`, `SetName`, `ClearName`, and `UnsetName` methods.

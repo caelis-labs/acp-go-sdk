@@ -102,7 +102,7 @@ func TestDispatchRejectsWrongMessageKindsBeforeDecoding(t *testing.T) {
 		ctx     context.Context
 	}{
 		{agent.handle, []string{AgentMethodSessionCancel}, requestCtx},
-		{agent.handle, []string{AgentMethodInitialize, AgentMethodSessionNew, AgentMethodSessionPrompt, AgentMethodSessionResume, AgentMethodSessionList, AgentMethodSessionClose, AgentMethodSessionDelete, AgentMethodAuthLogin, AgentMethodAuthLogout, AgentMethodAuthStatus, AgentMethodSessionSetConfigOption}, notificationCtx},
+		{agent.handle, []string{AgentMethodInitialize, AgentMethodSessionNew, AgentMethodSessionPrompt, AgentMethodSessionResume, AgentMethodSessionList, AgentMethodSessionClose, AgentMethodSessionDelete, AgentMethodSessionSetTitle, AgentMethodAuthLogin, AgentMethodAuthLogout, AgentMethodAuthStatus, AgentMethodSessionSetConfigOption}, notificationCtx},
 		{client.Handle, []string{ClientMethodSessionUpdate, ClientMethodElicitationComplete, ClientMethodAuthStatusUpdate}, requestCtx},
 		{client.Handle, []string{ClientMethodSessionRequestPermission, ClientMethodElicitationCreate}, notificationCtx},
 	} {
