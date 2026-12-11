@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.12.0](https://github.com/caelis-labs/acp-go-sdk/compare/v1.11.0...v1.12.0) (2026-12-11)
+
+
+### Features
+
+* align ACP schemas and official SDKs with session titles ([#67](https://github.com/caelis-labs/acp-go-sdk/issues/67)) ([b3c4fac](https://github.com/caelis-labs/acp-go-sdk/commit/b3c4fac1b6d5bce3164bc0bff1cc5a43567b17b0))
+
 ## [1.11.0](https://github.com/caelis-labs/acp-go-sdk/compare/v1.10.0...v1.11.0) (2026-12-09)
 
 
