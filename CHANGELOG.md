@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.12.1](https://github.com/caelis-labs/acp-go-sdk/compare/v1.12.0...v1.12.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* sync ACP schema and official SDK pins ([#70](https://github.com/caelis-labs/acp-go-sdk/issues/70)) ([fc07023](https://github.com/caelis-labs/acp-go-sdk/commit/fc070232752dc8bae3c50def829f558b03b20e71))
+
 ## [1.12.0](https://github.com/caelis-labs/acp-go-sdk/compare/v1.11.0...v1.12.0) (2026-12-11)
 
 
