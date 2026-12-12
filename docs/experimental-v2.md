@@ -11,8 +11,8 @@ Draft ACP v2 types and helpers live in the isolated `github.com/caelis-labs/acp-
 | Identity | Pinned value |
 |---|---|
 | Upstream repository | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) |
-| Schema tag | `schema-v2.0.0-beta.6` |
-| Upstream commit | `e77d2c924254338fc80940396a8151d361fba1c1` |
+| Schema tag | `schema-v2.0.0-beta.7` |
+| Upstream commit | `2326d480c710350a8fc88c6b73e759befccec3f2` |
 | `schema/v2/schema.json` SHA256 | `6c644be6ba659c09916dfc18700348d64472ad0534da1c83c8ed104eeb178963` |
 <!-- upstream-pins:v2:end -->
 
