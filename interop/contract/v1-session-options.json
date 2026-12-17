@@ -1,0 +1,12 @@
+{
+  "name": "v1-session-options",
+  "version": 1,
+  "profile": "session-options",
+  "steps": [
+    {"method": "initialize", "params": {"protocolVersion": 1}, "expect": {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"options": {}}}}},
+    {"method": "session/options", "params": {"cwd": "/tmp", "additionalDirectories": ["/work"]}, "expect": {"configOptions": []}},
+    {"method": "session/options", "params": {}, "error": -32602},
+    {"method": "session/list", "params": {}, "expect": {"sessions": []}},
+    {"method": "session/new", "params": {"cwd": "/tmp", "mcpServers": [], "configOptions": [{"configId": "model", "value": "fixture"}]}, "expect": {"sessionId": "s1"}}
+  ]
+}

@@ -17,6 +17,7 @@ const (
 	AgentMethodSessionList            = "session/list"
 	AgentMethodSessionLoad            = "session/load"
 	AgentMethodSessionNew             = "session/new"
+	AgentMethodSessionOptions         = "session/options"
 	AgentMethodSessionPrompt          = "session/prompt"
 	AgentMethodSessionResume          = "session/resume"
 	AgentMethodSessionSetConfigOption = "session/set_config_option"

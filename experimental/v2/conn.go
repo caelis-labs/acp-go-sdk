@@ -186,6 +186,11 @@ func (c *ClientSideConnection) DeleteSession(ctx context.Context, params DeleteS
 	return acp.SendRequest[DeleteSessionResponse](c.conn, ctx, AgentMethodSessionDelete, params)
 }
 
+// SessionOptions queries a session configuration snapshot from an Agent that advertised session.options.
+func (c *ClientSideConnection) SessionOptions(ctx context.Context, params SessionOptionsRequest) (SessionOptionsResponse, error) {
+	return acp.SendRequest[SessionOptionsResponse](c.conn, ctx, AgentMethodSessionOptions, params)
+}
+
 // SetSessionTitle sets the title of a session on an Agent that advertised session.title.
 func (c *ClientSideConnection) SetSessionTitle(ctx context.Context, params SetSessionTitleRequest) (SetSessionTitleResponse, error) {
 	return acp.SendRequest[SetSessionTitleResponse](c.conn, ctx, AgentMethodSessionSetTitle, params)
@@ -349,6 +354,23 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 			return nil, reqErr
 		}
 		resp, err := deleter.DeleteSession(ctx, req)
+		if err != nil {
+			return nil, toRequestError(err)
+		}
+		return resp, nil
+	case AgentMethodSessionOptions:
+		if err := requireInboundKind(ctx, acp.InboundRequest, method); err != nil {
+			return nil, err
+		}
+		optionsProvider, ok := a.agent.(AgentSessionOptions)
+		if !ok {
+			return nil, acp.NewMethodNotFound(method)
+		}
+		req, reqErr := decodeParams[SessionOptionsRequest](params)
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		resp, err := optionsProvider.SessionOptions(ctx, req)
 		if err != nil {
 			return nil, toRequestError(err)
 		}

@@ -35,6 +35,7 @@ func displayRecoveryProperties(schema *load.Schema, def *load.Definition) []stri
 	var names []string
 	p := def.Properties
 	if schema.Version == 2 || def.XMethod == "auth/status" || def.XMethod == "auth/status_update" ||
+		def.XMethod == "session/options" || def == schema.Defs["SessionOptionsCapabilities"] || def == schema.Defs["SessionOptionsResponse"] ||
 		def.XMethod == "session/set_title" || def == schema.Defs["SessionTitleCapabilities"] ||
 		def == schema.Defs["AuthAccount"] || def == schema.Defs["AuthStatusCapabilities"] {
 		for name, prop := range p {
@@ -145,13 +146,13 @@ func emitDisplayRecoveryDecode(g *Group, schema *load.Schema, def *load.Definiti
 // capability groups embeddable with ordinary JSON decoding.
 func emitStableAgentCapabilitiesDecode(g *Group, schema *load.Schema) bool {
 	type entry struct {
-		groupJSON string
-		groupType string
-		fieldJSON string
+		groupJSON  string
+		groupType  string
+		fieldNames []string
 	}
 	entries := []entry{
-		{groupJSON: "auth", groupType: "AgentAuthCapabilities", fieldJSON: "status"},
-		{groupJSON: "sessionCapabilities", groupType: "SessionCapabilities", fieldJSON: "title"},
+		{"auth", "AgentAuthCapabilities", []string{"status"}},
+		{"sessionCapabilities", "SessionCapabilities", []string{"title", "options"}},
 	}
 	fields := []Code{Id("Alias")}
 	var assignments []Code
@@ -160,24 +161,29 @@ func emitStableAgentCapabilitiesDecode(g *Group, schema *load.Schema) bool {
 		if group == nil {
 			continue
 		}
-		prop := group.Properties[e.fieldJSON]
-		if prop == nil || !prop.DeserializeDefaultOnError {
+		groupField := util.ToExportedField(e.groupJSON)
+		members := []Code{Id(e.groupType)}
+		var recovered []Code
+		for _, name := range e.fieldNames {
+			prop := group.Properties[name]
+			if prop == nil || !prop.DeserializeDefaultOnError {
+				continue
+			}
+			field := util.ToExportedField(name)
+			members = append(members, Id(field).Qual("encoding/json", "RawMessage").Tag(map[string]string{"json": name}))
+			recovered = append(recovered,
+				Var().Id(name).Add(jenTypeForProperty(name, prop)),
+				If(Id("raw").Dot(groupField).Dot(field).Op("!=").Nil().Op("&&").
+					Qual("encoding/json", "Unmarshal").Call(Id("raw").Dot(groupField).Dot(field), Op("&").Id(name)).Op("==").Nil()).Block(
+					Id("a").Dot(groupField).Dot(field).Op("=").Id(name),
+				))
+		}
+		if len(recovered) == 0 {
 			continue
 		}
-		groupField := util.ToExportedField(e.groupJSON)
-		field := util.ToExportedField(e.fieldJSON)
-		fields = append(fields, Id(groupField).Struct(
-			Id(e.groupType),
-			Id(field).Qual("encoding/json", "RawMessage").Tag(map[string]string{"json": e.fieldJSON}),
-		).Tag(map[string]string{"json": e.groupJSON}))
-		assignments = append(assignments,
-			Id("a").Dot(groupField).Op("=").Id("raw").Dot(groupField).Dot(e.groupType),
-			Var().Id(e.fieldJSON).Add(jenTypeForProperty(e.fieldJSON, prop)),
-			If(Id("raw").Dot(groupField).Dot(field).Op("!=").Nil().Op("&&").
-				Qual("encoding/json", "Unmarshal").Call(Id("raw").Dot(groupField).Dot(field), Op("&").Id(e.fieldJSON)).Op("==").Nil()).Block(
-				Id("a").Dot(groupField).Dot(field).Op("=").Id(e.fieldJSON),
-			),
-		)
+		fields = append(fields, Id(groupField).Struct(members...).Tag(map[string]string{"json": e.groupJSON}))
+		assignments = append(assignments, Id("a").Dot(groupField).Op("=").Id("raw").Dot(groupField).Dot(e.groupType))
+		assignments = append(assignments, recovered...)
 	}
 	if len(assignments) == 0 {
 		return false
@@ -227,6 +233,18 @@ func emitReceiverNullDefaults(g *Group, def *load.Definition) {
 }
 
 func emitReceiverPropertyChecks(g *Group, schema *load.Schema, def *load.Definition) {
+	// Setup requests reject duplicate config IDs across all variants, including raw v2 extensions.
+	if prop := def.Properties["configOptions"]; prop != nil && prop.Items != nil && prop.Items.Ref == "#/$defs/InitialSessionConfigOption" {
+		g.If(List(Id("raw"), Id("ok")).Op(":=").Id("m").Index(Lit("configOptions")), Id("ok")).Block(
+			Var().Id("entries").Index().Struct(Id("ConfigId").Op("*").String().Tag(map[string]string{"json": "configId"})),
+			If(Id("err").Op(":=").Qual("encoding/json", "Unmarshal").Call(Id("raw"), Op("&").Id("entries")), Id("err").Op("!=").Nil()).Block(Return(Id("err"))),
+			Id("seen").Op(":=").Make(Map(String()).Bool(), Id("len").Call(Id("entries"))),
+			For(List(Id("_"), Id("entry")).Op(":=").Range().Id("entries")).Block(
+				If(Id("entry").Dot("ConfigId").Op("==").Nil().Op("||").Id("seen").Index(Op("*").Id("entry").Dot("ConfigId"))).Block(Return(Qual("errors", "New").Call(Lit("missing or duplicate configId")))),
+				Id("seen").Index(Op("*").Id("entry").Dot("ConfigId")).Op("=").True(),
+			),
+		)
+	}
 	emitForbiddenPropertyNames(g, def.PropertyNames)
 	emitConditionalPropertyChecks(g, schema, def.If, def.Then)
 	for _, name := range strictReceiverProperties(def) {

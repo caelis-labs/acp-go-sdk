@@ -2,6 +2,8 @@
 // Dynamic JSON here is test fixture data, never an alternative RPC transport.
 import * as v1 from "@agentclientprotocol/sdk";
 import * as v2 from "@agentclientprotocol/sdk/experimental/v2";
+import * as optionsV1 from "@agentclientprotocol/sdk/unstable";
+import * as optionsV2 from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
@@ -13,7 +15,10 @@ for (let i = 2; i < process.argv.length; i += 2)
   opts.set(process.argv[i]!, process.argv[i + 1]!);
 const version = Number(opts.get("--version"));
 const profile = opts.get("--profile")!;
-const sdk: J = version === 2 ? v2 : v1;
+// Only the options fixtures need the opt-in bindings in SDK 2.15.0.
+const sdk: J = profile === "session-options"
+  ? (version === 2 ? optionsV2 : optionsV1)
+  : (version === 2 ? v2 : v1);
 const vectors = JSON.parse(await readFile(opts.get("--updates")!, "utf8"));
 const reverse = JSON.parse(
   await readFile(join(dirname(opts.get("--updates")!), "reverse.json"), "utf8"),
@@ -91,6 +96,7 @@ class Engine {
       else if (profile === "append") caps.systemPrompt = {};
       else if (profile === "full")
         caps.systemPrompt = { mode: { override: {} } };
+      else if (profile === "session-options") caps.options = {};
       else if (profile === "session-title") caps.title = {};
       if (version === 2) {
         if (["no-session", "null-session"].includes(profile))
@@ -252,6 +258,8 @@ class Engine {
           .sort()
           .map((sessionId) => ({ sessionId, cwd: "/tmp", title: this.sessions[sessionId].title })),
       });
+    if (method === "session/options" && profile === "session-options")
+      return done({ configOptions: [] });
     if (method === "session/set_title") {
       if (profile !== "session-title") throw sdk.RequestError.methodNotFound(method);
       const s = this.sessions[p.sessionId];
@@ -366,6 +374,7 @@ const methods = [
   "session/resume",
   "session/list",
   "session/close",
+  ...(profile === "session-options" ? ["session/options"] : []),
   "session/set_title",
   "session/set_config_option",
   "_interop/inspect",
