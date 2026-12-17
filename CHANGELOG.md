@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.13.0](https://github.com/caelis-labs/acp-go-sdk/compare/v1.12.1...v1.13.0) (2026-12-17)
+
+
+### Features
+
+* support session options in ACP v1.39.0 and isolated v2 beta.8 ([#73](https://github.com/caelis-labs/acp-go-sdk/issues/73)) ([d159b2d](https://github.com/caelis-labs/acp-go-sdk/commit/d159b2d3dd9c0efb938d0534f3456875942b08cb))
+
 ## [1.12.1](https://github.com/caelis-labs/acp-go-sdk/compare/v1.12.0...v1.12.1) (2026-12-12)
 
 
