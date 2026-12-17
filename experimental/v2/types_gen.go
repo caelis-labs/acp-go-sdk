@@ -11965,6 +11965,381 @@ func (v *Implementation) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// An initial value for a config option, sent in 'configOptions' on a session setup request.
+//
+// An entry has the parameters of 'session/set_config_option' without 'sessionId'. The Agent
+// MUST ignore an entry with an unknown 'configId', a 'type' that does not match the option,
+// or a value that is not allowed. Unlike 'session/set_config_option', it does not reject the
+// request.
+//
+// See protocol docs: [Initial values](https://agentclientprotocol.com/protocol/v2/session-config-options#initial-values)
+// A 'SessionConfigValueId' string value ('type: "id"').
+type InitialSessionConfigOptionId struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// The ID of the configuration option to set.
+	ConfigId SessionConfigId `json:"configId"`
+	Type     string          `json:"type"`
+	// The value ID.
+	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *InitialSessionConfigOptionId) UnmarshalJSON(b []byte) error {
+	*v = InitialSessionConfigOptionId{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["type"]
+		if !ok {
+			return fmt.Errorf("type is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("type must not be null")
+		}
+	}
+	{
+		raw, ok := m["value"]
+		if !ok {
+			return fmt.Errorf("value is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("value must not be null")
+		}
+	}
+	type Alias InitialSessionConfigOptionId
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = InitialSessionConfigOptionId(a)
+	return nil
+}
+
+// A boolean value ('type: "boolean"').
+type InitialSessionConfigOptionBoolean struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// The ID of the configuration option to set.
+	ConfigId SessionConfigId `json:"configId"`
+	Type     string          `json:"type"`
+	// The boolean value.
+	Value bool `json:"value"`
+}
+
+func (v *InitialSessionConfigOptionBoolean) UnmarshalJSON(b []byte) error {
+	*v = InitialSessionConfigOptionBoolean{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["type"]
+		if !ok {
+			return fmt.Errorf("type is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("type must not be null")
+		}
+	}
+	{
+		raw, ok := m["value"]
+		if !ok {
+			return fmt.Errorf("value is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("value must not be null")
+		}
+	}
+	type Alias InitialSessionConfigOptionBoolean
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = InitialSessionConfigOptionBoolean(a)
+	return nil
+}
+
+// Custom or future session configuration option value payload.
+//
+// Values beginning with '_' are reserved for implementation-specific
+// extensions. Unknown values that do not begin with '_' are reserved for
+// future ACP variants.
+//
+// Agents MUST reject a 'session/set_config_option' request with a value type
+// they do not support with '-32602'.
+type InitialSessionConfigOptionOther = json.RawMessage
+
+type InitialSessionConfigOption struct {
+	// A 'SessionConfigValueId' string value ('type: "id"').
+	Id *InitialSessionConfigOptionId `json:"-"`
+	// A boolean value ('type: "boolean"').
+	Boolean *InitialSessionConfigOptionBoolean `json:"-"`
+	// Custom or future session configuration option value payload.
+	//
+	// Values beginning with '_' are reserved for implementation-specific
+	// extensions. Unknown values that do not begin with '_' are reserved for
+	// future ACP variants.
+	//
+	// Agents MUST reject a 'session/set_config_option' request with a value type
+	// they do not support with '-32602'.
+	Other *InitialSessionConfigOptionOther `json:"-"`
+}
+
+func (u *InitialSessionConfigOption) UnmarshalJSON(b []byte) error {
+	*u = InitialSessionConfigOption{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err == nil {
+		{
+			var disc string
+			if v, ok := m["type"]; ok {
+				json.Unmarshal(v, &disc)
+			}
+			switch disc {
+			case "id":
+				{
+					raw, ok := m["configId"]
+					if !ok {
+						return errors.New("invalid variant payload")
+					}
+					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+						return errors.New("invalid variant payload")
+					}
+					var value SessionConfigId
+					if json.Unmarshal(raw, &value) != nil {
+						return errors.New("invalid variant payload")
+					}
+				}
+				{
+					raw, ok := m["type"]
+					if !ok {
+						return errors.New("invalid variant payload")
+					}
+					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+						return errors.New("invalid variant payload")
+					}
+					var value string
+					if json.Unmarshal(raw, &value) != nil {
+						return errors.New("invalid variant payload")
+					}
+				}
+				{
+					raw, ok := m["value"]
+					if !ok {
+						return errors.New("invalid variant payload")
+					}
+					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+						return errors.New("invalid variant payload")
+					}
+					var value SessionConfigValueId
+					if json.Unmarshal(raw, &value) != nil {
+						return errors.New("invalid variant payload")
+					}
+				}
+				var v InitialSessionConfigOptionId
+				if json.Unmarshal(b, &v) != nil {
+					return errors.New("invalid variant payload")
+				}
+				u.Id = &v
+				return nil
+			case "boolean":
+				{
+					raw, ok := m["configId"]
+					if !ok {
+						return errors.New("invalid variant payload")
+					}
+					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+						return errors.New("invalid variant payload")
+					}
+					var value SessionConfigId
+					if json.Unmarshal(raw, &value) != nil {
+						return errors.New("invalid variant payload")
+					}
+				}
+				{
+					raw, ok := m["type"]
+					if !ok {
+						return errors.New("invalid variant payload")
+					}
+					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+						return errors.New("invalid variant payload")
+					}
+					var value string
+					if json.Unmarshal(raw, &value) != nil {
+						return errors.New("invalid variant payload")
+					}
+				}
+				{
+					raw, ok := m["value"]
+					if !ok {
+						return errors.New("invalid variant payload")
+					}
+					if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+						return errors.New("invalid variant payload")
+					}
+					var value bool
+					if json.Unmarshal(raw, &value) != nil {
+						return errors.New("invalid variant payload")
+					}
+				}
+				var v InitialSessionConfigOptionBoolean
+				if json.Unmarshal(b, &v) != nil {
+					return errors.New("invalid variant payload")
+				}
+				u.Boolean = &v
+				return nil
+			}
+		}
+		{
+			var v InitialSessionConfigOptionOther
+			var match bool = true
+			{
+				raw, ok := m["configId"]
+				if !ok {
+					match = false
+				}
+				if ok && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+					match = false
+				}
+				if ok {
+					var value SessionConfigId
+					if json.Unmarshal(raw, &value) != nil {
+						match = false
+					}
+				}
+			}
+			{
+				raw, ok := m["type"]
+				if !ok {
+					match = false
+				}
+				if ok && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+					match = false
+				}
+				if ok {
+					var value string
+					if json.Unmarshal(raw, &value) != nil {
+						match = false
+					}
+				}
+			}
+			{
+				if _, ok := m["value"]; !ok {
+					match = false
+				}
+			}
+			if match {
+				if json.Unmarshal(b, &v) != nil {
+					return errors.New("invalid variant payload")
+				}
+				u.Other = &v
+				return nil
+			}
+		}
+	} else {
+		if _, ok := err.(*json.UnmarshalTypeError); !ok {
+			return err
+		}
+	}
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return errors.New("no matching null variant")
+	}
+	var arr []map[string]json.RawMessage
+	if json.Unmarshal(b, &arr) == nil {
+	}
+	return errors.New("no matching variant for union")
+}
+func (u InitialSessionConfigOption) MarshalJSON() ([]byte, error) {
+	if u.Id != nil {
+		_b, _e := json.Marshal(*u.Id)
+		if _e != nil {
+			return []byte{}, _e
+		}
+		var m map[string]json.RawMessage
+		if json.Unmarshal(_b, &m) != nil {
+			return []byte{}, errors.New("invalid variant payload")
+		}
+		m["type"] = json.RawMessage("\"id\"")
+		return json.Marshal(m)
+	}
+	if u.Boolean != nil {
+		_b, _e := json.Marshal(*u.Boolean)
+		if _e != nil {
+			return []byte{}, _e
+		}
+		var m map[string]json.RawMessage
+		if json.Unmarshal(_b, &m) != nil {
+			return []byte{}, errors.New("invalid variant payload")
+		}
+		m["type"] = json.RawMessage("\"boolean\"")
+		return json.Marshal(m)
+	}
+	if u.Other != nil {
+		_b, _e := json.Marshal(*u.Other)
+		if _e != nil {
+			return []byte{}, _e
+		}
+		return _b, nil
+	}
+	return []byte{}, nil
+}
+
+func (u *InitialSessionConfigOption) Validate() error {
+	var count int
+	if u.Id != nil {
+		count++
+	}
+	if u.Boolean != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if count < 1 {
+		return errors.New("InitialSessionConfigOption must have at least one variant set")
+	}
+	encoded, err := json.Marshal(*u)
+	if err != nil {
+		return err
+	}
+	var decoded InitialSessionConfigOption
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		return fmt.Errorf("InitialSessionConfigOption: %w", err)
+	}
+	return nil
+}
+
 // Request parameters for the initialize method.
 //
 // Sent by the Client to establish connection and negotiate capabilities.
@@ -13723,6 +14098,25 @@ type NewSessionRequest struct {
 	// remains the base for relative paths. When omitted or empty, no
 	// additional roots are activated for the new session.
 	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	// Initial values for the new session's configuration options.
+	//
+	// Clients MUST NOT send 'configOptions' unless the Agent advertises 'session.options'.
+	// When they include the field, they MUST send an array. Omit it or send '[]' to use
+	// the Agent's defaults for the new session.
+	//
+	// The Agent applies the entries in order, as if the Client had called
+	// 'session/set_config_option' once per entry after setup.
+	//
+	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
+	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
+	// the 'configId' is unknown, the 'type' does not match the option, or the option does
+	// not accept the value at that point.
+	//
+	// The Agent MUST return the values the session actually has in 'configOptions' in the
+	// response. It SHOULD NOT send 'config_option_update' notifications for these entries.
+	// It SHOULD NOT send other 'session/update' notifications caused by these entries
+	// before it responds.
+	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
 	// The working directory for this session. Must be an absolute path.
 	Cwd AbsolutePath `json:"cwd"`
 	// List of MCP (Model Context Protocol) servers for the Agent to connect to.
@@ -13748,6 +14142,21 @@ func (v *NewSessionRequest) UnmarshalJSON(b []byte) error {
 		}
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return fmt.Errorf("cwd must not be null")
+		}
+	}
+	if raw, ok := m["configOptions"]; ok {
+		var entries []struct {
+			ConfigId *string `json:"configId"`
+		}
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return err
+		}
+		seen := make(map[string]bool, len(entries))
+		for _, entry := range entries {
+			if entry.ConfigId == nil || seen[*entry.ConfigId] {
+				return errors.New("missing or duplicate configId")
+			}
+			seen[*entry.ConfigId] = true
 		}
 	}
 	{
@@ -16793,6 +17202,26 @@ type ResumeSessionRequest struct {
 	// session. It MAY differ from any previously used or reported list as long as
 	// the request 'cwd' matches the session's 'cwd'.
 	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	// Initial values for the resumed session's configuration options.
+	//
+	// Clients MUST NOT send 'configOptions' unless the Agent advertises 'session.options'.
+	// When they include the field, they MUST send an array. Omit it or send '[]' to use
+	// the session's restored values.
+	//
+	// The Agent applies the entries in order, as if the Client had called
+	// 'session/set_config_option' once per entry after setup. It applies the entries
+	// before it replays history for 'replayFrom' and before it responds.
+	//
+	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
+	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
+	// the 'configId' is unknown, the 'type' does not match the option, or the option does
+	// not accept the value at that point.
+	//
+	// The Agent MUST return the values the session actually has in 'configOptions' in the
+	// response. It SHOULD NOT send 'config_option_update' notifications for these entries on
+	// the requesting connection. If the session is active on other connections, the Agent
+	// SHOULD send 'config_option_update' on those connections.
+	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
 	// The working directory for this session. Must be an absolute path.
 	//
 	// Clients MUST send the session's working directory. Agents MAY reject a different directory
@@ -16849,6 +17278,21 @@ func (v *ResumeSessionRequest) UnmarshalJSON(b []byte) error {
 		}
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return fmt.Errorf("sessionId must not be null")
+		}
+	}
+	if raw, ok := m["configOptions"]; ok {
+		var entries []struct {
+			ConfigId *string `json:"configId"`
+		}
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return err
+		}
+		seen := make(map[string]bool, len(entries))
+		for _, entry := range entries {
+			if entry.ConfigId == nil || seen[*entry.ConfigId] {
+				return errors.New("missing or duplicate configId")
+			}
+			seen[*entry.ConfigId] = true
 		}
 	}
 	{
@@ -17249,6 +17693,12 @@ type SessionCapabilities struct {
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise MCP
 	// server transport support for sessions.
 	Mcp *McpCapabilities `json:"mcp,omitempty"`
+	// Whether the Agent supports 'session/options'.
+	//
+	// Optional. Omitted or 'null' both mean the Agent does not advertise support.
+	// Supplying '{}' means the Agent supports 'session/options' and accepts initial
+	// config option values on session setup requests.
+	Options *SessionOptionsCapabilities `json:"options,omitempty"`
 	// Prompt capabilities supported by the Agent in 'session/prompt' requests.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise any
@@ -17284,6 +17734,7 @@ func (v *SessionCapabilities) UnmarshalJSON(b []byte) error {
 		AdditionalDirectories json.RawMessage `json:"additionalDirectories"`
 		Delete                json.RawMessage `json:"delete"`
 		Mcp                   json.RawMessage `json:"mcp"`
+		Options               json.RawMessage `json:"options"`
 		Prompt                json.RawMessage `json:"prompt"`
 		SystemPrompt          json.RawMessage `json:"systemPrompt"`
 		Title                 json.RawMessage `json:"title"`
@@ -17314,6 +17765,12 @@ func (v *SessionCapabilities) UnmarshalJSON(b []byte) error {
 		var value *McpCapabilities
 		if json.Unmarshal(raw.Mcp, &value) == nil {
 			a.Mcp = value
+		}
+	}
+	{
+		var value *SessionOptionsCapabilities
+		if json.Unmarshal(raw.Options, &value) == nil {
+			a.Options = value
 		}
 	}
 	{
@@ -19079,6 +19536,229 @@ func (v *SessionNotFoundErrorData) UnmarshalJSON(b []byte) error {
 		}
 	}
 	*v = SessionNotFoundErrorData(a)
+	return nil
+}
+
+// Capabilities for the 'session/options' method.
+//
+// Supplying '{}' means the Agent supports 'session/options' and accepts initial config
+// option values on session setup requests.
+//
+// See protocol docs: [Checking support](https://agentclientprotocol.com/protocol/v2/session-config-options#checking-support)
+type SessionOptionsCapabilities struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+}
+
+func (v *SessionOptionsCapabilities) UnmarshalJSON(b []byte) error {
+	*v = SessionOptionsCapabilities{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	type Alias SessionOptionsCapabilities
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = SessionOptionsCapabilities(a)
+	return nil
+}
+
+// Request parameters for 'session/options', which returns the config options a session
+// would start with, without creating or resuming it.
+//
+// Only available if the Agent supports the 'session.options' capability.
+//
+// When it answers 'session/options', the Agent MUST NOT create or resume a session, send
+// 'session/update' notifications, add an entry to 'session/list', or change an existing
+// session. It SHOULD NOT connect to MCP servers. It MAY start a process to learn its
+// options, and the same rules apply to that process.
+//
+// See protocol docs: [Querying options](https://agentclientprotocol.com/protocol/v2/session-config-options#querying-options)
+type SessionOptionsRequest struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// Additional workspace roots the session would use alongside 'cwd'.
+	//
+	// If a Client includes 'additionalDirectories', it MUST send an array of absolute
+	// paths. Omit the field or send '[]' to use 'cwd' as the only workspace root.
+	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	// The working directory the session would use. Must be an absolute path.
+	Cwd AbsolutePath `json:"cwd"`
+	// An existing session to get options for.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean a new session. When present,
+	// the Agent returns what 'session/resume' with the same 'cwd' and
+	// 'additionalDirectories' would return, with the same 'cwd' rules. If the session
+	// does not exist, the Agent MUST respond with '-32002'.
+	SessionId *SessionId `json:"sessionId,omitempty"`
+}
+
+func (v *SessionOptionsRequest) UnmarshalJSON(b []byte) error {
+	*v = SessionOptionsRequest{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	{
+		raw, ok := m["cwd"]
+		if !ok {
+			return fmt.Errorf("cwd is required")
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("cwd must not be null")
+		}
+	}
+	{
+		raw, ok := m["additionalDirectories"]
+		if ok {
+			if !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+					return errors.New("invalid null action value")
+				}
+				var items []json.RawMessage
+				if err := json.Unmarshal(raw, &items); err != nil {
+					return err
+				}
+				for _, item := range items {
+					if bytes.Equal(bytes.TrimSpace(item), []byte("null")) {
+						return errors.New("invalid null action value")
+					}
+					var value AbsolutePath
+					if err := json.Unmarshal(item, &value); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	type Alias SessionOptionsRequest
+	var a Alias
+	var raw struct {
+		Alias
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	*v = SessionOptionsRequest(a)
+	return nil
+}
+
+func (v *SessionOptionsRequest) Validate() error {
+	return nil
+}
+
+// Response from 'session/options'.
+//
+// The response is a snapshot. The options a session actually starts with are the ones
+// in the session setup response.
+//
+// See protocol docs: [Querying options](https://agentclientprotocol.com/protocol/v2/session-config-options#querying-options)
+type SessionOptionsResponse struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
+	Meta map[string]json.RawMessage `json:"_meta,omitempty"`
+	// Commands the Agent knows the session would have.
+	//
+	// Optional. Omitted or empty means no commands are advertised.
+	// Senders MUST use an array, not 'null'.
+	//
+	// The list is advisory. Agents MAY return a partial list. Clients MUST use the
+	// commands from the 'session/new' or 'session/resume' response and later
+	// 'available_commands_update' notifications for the session itself.
+	AvailableCommands []AvailableCommand `json:"availableCommands,omitempty"`
+	// The config options the session would start with. They follow the same rules as
+	// 'configOptions' in the 'session/new' response.
+	//
+	// Optional. Omitted or empty means no config options are advertised.
+	// Senders MUST use an array, not 'null'.
+	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
+}
+
+func (v *SessionOptionsResponse) UnmarshalJSON(b []byte) error {
+	*v = SessionOptionsResponse{}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	type Alias SessionOptionsResponse
+	var a Alias
+	var raw struct {
+		Alias
+		Meta              json.RawMessage `json:"_meta"`
+		AvailableCommands json.RawMessage `json:"availableCommands"`
+		ConfigOptions     json.RawMessage `json:"configOptions"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	a = raw.Alias
+	{
+		var value map[string]json.RawMessage
+		if json.Unmarshal(raw.Meta, &value) == nil {
+			a.Meta = value
+		}
+	}
+	{
+		var items []json.RawMessage
+		if json.Unmarshal(raw.AvailableCommands, &items) == nil && items != nil {
+			a.AvailableCommands = make([]AvailableCommand, 0, len(items))
+			for _, item := range items {
+				var value AvailableCommand
+				if json.Unmarshal(item, &value) == nil {
+					a.AvailableCommands = append(a.AvailableCommands, value)
+				}
+			}
+		}
+	}
+	{
+		var items []json.RawMessage
+		if json.Unmarshal(raw.ConfigOptions, &items) == nil && items != nil {
+			a.ConfigOptions = make([]SessionConfigOption, 0, len(items))
+			for _, item := range items {
+				var value SessionConfigOption
+				if json.Unmarshal(item, &value) == nil {
+					a.ConfigOptions = append(a.ConfigOptions, value)
+				}
+			}
+		}
+	}
+	*v = SessionOptionsResponse(a)
+	return nil
+}
+
+func (v *SessionOptionsResponse) Validate() error {
 	return nil
 }
 
@@ -25206,18 +25886,8 @@ func (u *SetSessionConfigOptionRequest) UnmarshalJSON(b []byte) error {
 				}
 			}
 			{
-				raw, ok := m["value"]
-				if !ok {
+				if _, ok := m["value"]; !ok {
 					match = false
-				}
-				if ok && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-					match = false
-				}
-				if ok {
-					var value any
-					if json.Unmarshal(raw, &value) != nil {
-						match = false
-					}
 				}
 			}
 			if match {
@@ -30356,6 +31026,22 @@ type AgentSessionDeleter interface {
 	//
 	// Only available if the Agent supports the 'session.delete' capability.
 	DeleteSession(ctx context.Context, params DeleteSessionRequest) (DeleteSessionResponse, error)
+}
+
+// AgentSessionOptions defines optional session options support. Implement and advertise the options capability to enable it.
+type AgentSessionOptions interface {
+	// Request parameters for 'session/options', which returns the config options a session
+	// would start with, without creating or resuming it.
+	//
+	// Only available if the Agent supports the 'session.options' capability.
+	//
+	// When it answers 'session/options', the Agent MUST NOT create or resume a session, send
+	// 'session/update' notifications, add an entry to 'session/list', or change an existing
+	// session. It SHOULD NOT connect to MCP servers. It MAY start a process to learn its
+	// options, and the same rules apply to that process.
+	//
+	// See protocol docs: [Querying options](https://agentclientprotocol.com/protocol/v2/session-config-options#querying-options)
+	SessionOptions(ctx context.Context, params SessionOptionsRequest) (SessionOptionsResponse, error)
 }
 
 // AgentSessionTitle defines optional session title support. Implement and advertise the title capability to enable it.

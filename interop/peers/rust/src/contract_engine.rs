@@ -83,6 +83,7 @@ impl Engine {
                     "full" => caps["systemPrompt"] = json!({"mode":{"override":{}}}),
                     "append" => caps["systemPrompt"] = json!({}),
                     "null" => caps["systemPrompt"] = Value::Null,
+                    "session-options" => caps["options"] = json!({}),
                     "session-title" => caps["title"] = json!({}),
                     _ => {}
                 };
@@ -238,6 +239,9 @@ impl Engine {
                     })
                     .collect();
                 done(json!({"sessions":sessions}))
+            }
+            "session/options" if self.profile == "session-options" => {
+                done(json!({"configOptions":[]}))
             }
             "session/set_title" if self.profile == "session-title" => {
                 let id = p["sessionId"].as_str().ok_or_else(invalid)?;
@@ -414,6 +418,7 @@ pub fn validate_wire(version: u16, method: &str, params: &Value) -> Result<(), E
             "session/list" => decode!(s::ListSessionsRequest),
             "session/close" => decode!(s::CloseSessionRequest),
             "session/delete" => decode!(s::DeleteSessionRequest),
+            "session/options" => decode!(s::SessionOptionsRequest),
             "session/set_title" => decode!(s::SetSessionTitleRequest),
             "auth/login" => decode!(s::LoginAuthRequest),
             "auth/status" => decode!(s::AuthStatusRequest),
@@ -439,6 +444,7 @@ pub fn validate_wire(version: u16, method: &str, params: &Value) -> Result<(), E
             "auth/status_update" => decode!(s::AuthStatusUpdateNotification),
             "session/resume" => decode!(s::ResumeSessionRequest),
             "session/close" => decode!(s::CloseSessionRequest),
+            "session/options" => decode!(s::SessionOptionsRequest),
             "session/set_title" => decode!(s::SetSessionTitleRequest),
             "session/set_config_option" => decode!(s::SetSessionConfigOptionRequest),
             _ => Ok(()),

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -704,6 +705,7 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 	agentLoaderMethods := []Code{}
 	agentSessionCloserMethods := []Code{}
 	agentSessionDeleterMethods := []Code{}
+	agentSessionOptionsMethods := []Code{}
 	agentSessionTitleMethods := []Code{}
 	agentSessionListerMethods := []Code{}
 	agentSessionResumerMethods := []Code{}
@@ -736,6 +738,8 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 			target = &agentSessionCloserMethods
 		case ir.BindAgentSessionDeleter:
 			target = &agentSessionDeleterMethods
+		case ir.BindAgentSessionOptions:
+			target = &agentSessionOptionsMethods
 		case ir.BindAgentSessionTitle:
 			target = &agentSessionTitleMethods
 		case ir.BindAgentSessionLister:
@@ -798,6 +802,10 @@ func WriteTypesJen(outDir string, schema *load.Schema, meta *load.Meta) error {
 	if len(agentSessionDeleterMethods) > 0 {
 		f.Comment("AgentSessionDeleter defines optional session delete support.")
 		f.Type().Id("AgentSessionDeleter").Interface(agentSessionDeleterMethods...)
+	}
+	if len(agentSessionOptionsMethods) > 0 {
+		f.Comment("AgentSessionOptions defines optional session options support. Implement and advertise the options capability to enable it.")
+		f.Type().Id("AgentSessionOptions").Interface(agentSessionOptionsMethods...)
 	}
 	if len(agentSessionTitleMethods) > 0 {
 		f.Comment("AgentSessionTitle defines optional session title support. Implement and advertise the title capability to enable it.")
@@ -2033,6 +2041,12 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 							property := vi.properties[rk]
 							allowsNull := definitionAllowsNull(schema, property, make(map[*load.Definition]bool)) || receiverNullIsEmpty(&load.Definition{Properties: vi.properties}, rk)
 							h.BlockFunc(func(required *Group) {
+								// A description-only schema accepts any JSON, including null.
+								// Keep raw numbers without converting them to float64.
+								if vi.preserveRaw && property != nil && reflect.DeepEqual(*property, load.Definition{Description: property.Description}) {
+									required.If(List(Id("_"), Id("ok")).Op(":=").Id("m").Index(Lit(rk)), Op("!").Id("ok")).Block(Id("match").Op("=").Lit(false))
+									return
+								}
 								required.List(Id("raw"), Id("ok")).Op(":=").Id("m").Index(Lit(rk))
 								required.If(Op("!").Id("ok")).Block(Id("match").Op("=").Lit(false))
 								if !allowsNull {

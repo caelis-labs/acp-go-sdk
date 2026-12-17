@@ -23,7 +23,7 @@ Use it independently of Caelis or any particular agent framework.
 
 - **Stable `v1` module with minimal dependencies:** The root `acp` package ships a stable `v1` API for ACP wire protocol `1` with only a single module dependency ([`golang.org/x/sys`](go.mod)). `schema.unstable.json` and draft `experimental/v2` are strictly isolated from the root package.
 - **Timely official protocol alignment & automated upstream tracking:** Types and dispatchers are deterministically generated from pinned official schemas in [`schema/lock.json`](schema/lock.json) (SHA256-verified). A daily GitHub Action ([`upstream-drift.yml`](.github/workflows/upstream-drift.yml)) checks upstream `schema-v1*`, `schema-v2*`, TypeScript SDK, and Rust SDK releases and opens an `upstream-drift` issue automatically whenever any pin falls behind; `make verify-upstream` enforces lock-to-doc consistency in CI.
-- **Release-gated official TypeScript & Rust SDK interoperability:** Every release must pass a live **115-case** conformance gate across **both** ACP wire profiles (`v1` and `v2`) against the pinned official TypeScript and Rust SDK peers tracked in [`upstream/lock.json`](upstream/lock.json), with machine-readable evidence artifacts.
+- **Release-gated official TypeScript & Rust SDK interoperability:** Every release must pass a live **123-case** conformance gate across **both** ACP wire profiles (`v1` and `v2`) against the pinned official TypeScript and Rust SDK peers tracked in [`upstream/lock.json`](upstream/lock.json), with machine-readable evidence artifacts.
 - **Bounded concurrency & deterministic cancellation:** Production defaults cap frame sizes (`10 MiB`), pending requests (`1024`), handler concurrency (`32`), and ordered notification buffers (`1024` items / `32 MiB`), alongside lossless string/number request IDs, `$/cancel_request`, and JSON-RPC `-32800` cancellation.
 - **Hardened `stdio` subprocess governance:** Launches executables directly (never via an implicit shell), drains child `stderr`, duplicates process `stdin`/`stdout` independently, and supports graceful `Shutdown(ctx)` with Unix process-group and Windows kill-on-close Job Object cleanup (without console popups).
 
@@ -205,8 +205,8 @@ Official ACP JSON Schema releases are the sole wire source of truth. Every pinne
 <!-- upstream-pins:en:start -->
 | Tracked upstream artifact | Repository | Pinned tag / version | Upstream commit | Verification / lock file |
 |---|---|---|---|---|
-| **Stable ACP v1 Schema** (wire `1`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.38.0` | `2326d480` | [`schema/lock.json`](schema/lock.json) (`schema.json` SHA256 `20733502...`) |
-| **Draft ACP v2 Schema** (`experimental/v2`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.7` | `2326d480` | [`schema/v2/lock.json`](schema/v2/lock.json) (`schema.json` SHA256 `6c644be6...`) |
+| **Stable ACP v1 Schema** (wire `1`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.39.0` | `0514d64f` | [`schema/lock.json`](schema/lock.json) (`schema.json` SHA256 `db91ef5f...`) |
+| **Draft ACP v2 Schema** (`experimental/v2`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.8` | `0514d64f` | [`schema/v2/lock.json`](schema/v2/lock.json) (`schema.json` SHA256 `04366167...`) |
 | **Official TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.15.0` (`@agentclientprotocol/sdk`) | `757d4abe` | [`interop/versions.json`](interop/versions.json) |
 | **Official Rust SDK** | [`agentclientprotocol/rust-sdk`](https://github.com/agentclientprotocol/rust-sdk) | `v5.9.0` (`agent-client-protocol`, Rust `1.88.0`) | `ba6ead7e` | [`interop/versions.json`](interop/versions.json) |
 <!-- upstream-pins:en:end -->
@@ -227,6 +227,14 @@ Official ACP JSON Schema releases are the sole wire source of truth. Every pinne
 | `transport/stdio` | **Stable NDJSON transport.** Direct executable launch, `stderr` draining, independent descriptor duplication, and owned process-tree lifecycle. |
 | `experimental/v2` | **Unstable draft API.** Generated from the pinned `schema-v2*` snapshot; may change incompatibly. Do not import from stable code. See [docs/experimental-v2.md](docs/experimental-v2.md). |
 
+Agents can implement `AgentSessionOptions` and advertise
+`agentCapabilities.sessionCapabilities.options: {}`. Only then may clients
+call `SessionOptions` or send initial `ConfigOptions` on new, load or resume.
+Missing or null means unsupported. Querying returns a snapshot without changing
+session state or sending updates. Apply initial values in order, ignore unknown
+or unsupported choices and return the actual settings. Duplicate IDs are invalid.
+Use keyed Go literals for the extended request and capability structs.
+
 Stable agents can implement `AgentSessionTitle` and advertise
 `agentCapabilities.sessionCapabilities.title: {}` to enable `SetSessionTitle`.
 Clients display the stored title returned by the agent. Omitted or null title
@@ -246,10 +254,11 @@ The repository includes a deterministic four-direction interoperability harness 
 | Boolean & string-ID configuration writes | `v1` | Four directions | 4 |
 | Authentication status query and update | `v1` and `v2` | Four directions per profile | 8 |
 | Session title capability, rename and list readback | `v1` and `v2` | Four directions per profile | 8 |
+| Session options and initial settings (opt-in SDK bindings) | `v1` and `v2` | Four directions per profile | 8 |
 | Draft `v2` contract suite (`SystemPrompt`, omitted/null capabilities, full lifecycle/auth/config/reverse/states/cancellation, post-response user-message updates, version negotiation, content rejection) | `v2` | Four directions × 10 cases | 40 |
 | Invalid-envelope & unsupported-method receiver wire probes | `v2` | Go, TypeScript, and Rust agents × 7 probes | 21 |
 | Opt-in MCP-over-ACP attribution, admission & pre-forward cancellation | `v1` & `v2` unstable | Two SDK providers + TypeScript bridge per profile | 6 |
-| **Total** | | | **115** |
+| **Total** | | | **123** |
 
 To run the full interop suite locally (requires **Node.js 24** and the Rust toolchain pinned in [`interop/peers/rust/rust-toolchain.toml`](interop/peers/rust/rust-toolchain.toml)):
 

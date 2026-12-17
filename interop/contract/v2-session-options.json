@@ -1,0 +1,12 @@
+{
+  "name": "v2-session-options",
+  "version": 2,
+  "profile": "session-options",
+  "steps": [
+    {"method": "initialize", "params": {"protocolVersion": 2, "info": {"name": "contract", "version": "1"}}, "expect": {"protocolVersion": 2, "capabilities": {"session": {"options": {}}}}},
+    {"method": "session/options", "params": {"cwd": "/tmp", "additionalDirectories": ["/work"]}, "expect": {"configOptions": []}},
+    {"method": "session/options", "params": {}, "error": -32602},
+    {"method": "session/list", "params": {}, "expect": {"sessions": []}},
+    {"method": "session/new", "params": {"cwd": "/tmp", "mcpServers": [], "configOptions": [{"configId": "model", "type": "id", "value": "fixture"}]}, "expect": {"sessionId": "s1"}}
+  ]
+}

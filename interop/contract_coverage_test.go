@@ -11,9 +11,9 @@ import (
 )
 
 var contractCaseNames = []string{
-	"v1-full", "v1-append", "v1-null", "v1-omitted", "v1-config", "v1-auth-status", "v1-session-title",
+	"v1-full", "v1-append", "v1-null", "v1-omitted", "v1-config", "v1-auth-status", "v1-session-title", "v1-session-options",
 	"v2-full", "v2-append", "v2-null", "v2-omitted", "v2-no-session", "v2-null-session",
-	"v2-lifecycle", "v2-after", "v2-newer", "v2-content", "v2-auth-status", "v2-session-title",
+	"v2-lifecycle", "v2-after", "v2-newer", "v2-content", "v2-auth-status", "v2-session-title", "v2-session-options",
 }
 
 func TestContractCasesCoverPinnedSurface(t *testing.T) {

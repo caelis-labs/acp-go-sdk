@@ -311,6 +311,12 @@ func (c *ClientSideConnection) NewSession(ctx context.Context, params NewSession
 	resp, err := SendRequest[NewSessionResponse](c.conn, ctx, AgentMethodSessionNew, params)
 	return resp, err
 }
+
+// SessionOptions queries a session configuration snapshot from an Agent that advertised sessionCapabilities.options.
+func (c *ClientSideConnection) SessionOptions(ctx context.Context, params SessionOptionsRequest) (SessionOptionsResponse, error) {
+	resp, err := SendRequest[SessionOptionsResponse](c.conn, ctx, AgentMethodSessionOptions, params)
+	return resp, err
+}
 func (c *ClientSideConnection) Prompt(ctx context.Context, params PromptRequest) (PromptResponse, error) {
 	resp, err := SendRequest[PromptResponse](c.conn, ctx, AgentMethodSessionPrompt, params)
 	return resp, err

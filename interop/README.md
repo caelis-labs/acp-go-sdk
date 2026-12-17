@@ -16,13 +16,14 @@ MCP commands, tools or terminal commands.
 | Omitted/null session capability | v2 | Four directions × two profiles | 8 |
 | Authentication status query and connection-wide notification | v1 and v2 | Four directions per profile | 8 |
 | Session title capability, rename and list readback | v1 and v2 | Four directions per profile | 8 |
+| Session options and initial settings (opt-in SDK bindings) | v1 and v2 | Four directions per profile | 8 |
 | Lifecycle, auth/config, reverse calls, states and cancellation | v2 | Four directions | 4 |
 | User-message update after prompt response | v2 | Four directions | 4 |
 | Version negotiation / repeated initialize window | v2 | Four directions | 4 |
 | Baseline content and unsupported content rejection | v2 | Four directions | 4 |
 | Invalid-envelope and unsupported-method wire probes | v2 | Go, TypeScript and Rust agents × seven probes | 21 |
 | MCP-over-ACP attribution, admission and pre-forward cancellation | v1 unstable and v2 unstable | Two SDK providers and the TypeScript bridge per wire profile | 6 |
-| **Total** | | | **115** |
+| **Total** | | | **123** |
 
 The four system prompt profiles advertise override, append only, omitted support,
 or explicit null support. V1 exercises new/load/resume; v2 exercises new/resume
@@ -46,11 +47,17 @@ The v1 and v2 authentication status cases check that initialization advertises
 connection-wide snapshot notification, display account and metadata. The v1
 case signs in with `authenticate`. The v2 case uses `auth/login`.
 
+The session options cases query a snapshot, reject missing cwd, confirm the list
+stays empty and send initial configuration on creation. TypeScript 2.15.0
+uses the official `/unstable` and `/experimental/v2/unstable` bindings for
+these cases. Rust 5.9.0 requires `unstable_session_options`. These peer flags
+do not change the schema inputs used by the Go generator.
+
 The session title cases check capability advertisement, rename after close,
 normalization, metadata, and list readback after rejected writes. Missing, null
 and blank titles return `-32602`, and an unknown session returns `-32002`.
 
-The v2 lifecycle, auth status and title cases together exercise all 15 agent methods,
+The v2 lifecycle, auth status, options and title cases together exercise all 16 agent methods,
 five client methods and every known session-update discriminator in the pinned
 schema. The lifecycle case checks prompt message IDs against user-message upserts; chunks, repeated IDs,
 unknown variants, Markdown plan replacement and removal, and omitted/null
@@ -132,7 +139,7 @@ suite and `quality` requires its success. CI uploads the dependency locks and
 all reports under `.artifacts/interop/`:
 
 - `evidence.json`: the original 12 stable v1 conversation/cancellation cases;
-- `contract-evidence.json`: all 76 versioned contract cases, fixture SHA256s,
+- `contract-evidence.json`: all 84 versioned contract cases, fixture SHA256s,
   schema/SDK identities, toolchains, head commit and per-step/reverse-call traces;
 - `wire-v2-evidence.json`: all 21 receiver probes and observed error envelopes;
 - `mcp-experimental-evidence.json`: the six opt-in MCP cases.

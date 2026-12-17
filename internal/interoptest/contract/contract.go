@@ -85,6 +85,8 @@ func (e *Engine) Handle(method string, p Object) (any, []Object, *acp.RequestErr
 			caps["systemPrompt"] = Object{}
 		case "full":
 			caps["systemPrompt"] = Object{"mode": Object{"override": Object{}}}
+		case "session-options":
+			caps["options"] = Object{}
 		case "session-title":
 			caps["title"] = Object{}
 		}
@@ -242,6 +244,11 @@ func (e *Engine) Handle(method string, p Object) (any, []Object, *acp.RequestErr
 			sessions = append(sessions, info)
 		}
 		return Object{"sessions": sessions}, nil, nil
+	case "session/options":
+		if e.Profile != "session-options" {
+			return nil, nil, acp.NewMethodNotFound(method)
+		}
+		return Object{"configOptions": []any{}}, nil, nil
 	case "session/set_title":
 		if e.Profile != "session-title" {
 			return nil, nil, acp.NewMethodNotFound(method)
@@ -377,6 +384,8 @@ func Decode(version int, method string, raw json.RawMessage) (Object, *acp.Reque
 			target = new(v2.CloseSessionRequest)
 		case "session/delete":
 			target = new(v2.DeleteSessionRequest)
+		case "session/options":
+			target = new(v2.SessionOptionsRequest)
 		case "session/set_title":
 			target = new(v2.SetSessionTitleRequest)
 		case "tool_call/cancel":
@@ -410,6 +419,8 @@ func Decode(version int, method string, raw json.RawMessage) (Object, *acp.Reque
 			target = new(acp.ResumeSessionRequest)
 		case "session/close":
 			target = new(acp.CloseSessionRequest)
+		case "session/options":
+			target = new(acp.SessionOptionsRequest)
 		case "session/set_title":
 			target = new(acp.SetSessionTitleRequest)
 		case "session/set_config_option":

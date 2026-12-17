@@ -23,7 +23,7 @@
 
 - **稳定的 `v1` 契约与极简依赖：** 根包 `acp` 为 ACP 线协议 `1` 提供稳定的 `v1` API，整个模块仅有一个外部依赖（[`golang.org/x/sys`](go.mod)）。`schema.unstable.json` 与草案 `experimental/v2` 与稳定根包严格隔离。
 - **紧跟官方协议与全自动上游漂移追踪：** 类型与分发器由 [`schema/lock.json`](schema/lock.json) 中固定的官方 Schema 确定性生成并通过 SHA256 校验。每日定时 GitHub Action（[`upstream-drift.yml`](.github/workflows/upstream-drift.yml)）会自动巡检官方 `schema-v1*`、`schema-v2*` 以及官方 TypeScript / Rust SDK 新版本，一旦落后立即自动创建或更新 `upstream-drift` Issue；`make verify-upstream` 在 CI 中强制校验文档与锁文件零漂移。
-- **发版门禁级官方 TypeScript / Rust 互操作验证：** 每次发版前必须通过覆盖 **v1 与 v2 双协议版本**、共 **115 个测试用例**的真实进程互操作门禁，对标 [`upstream/lock.json`](upstream/lock.json) 中固定并持续跟踪的官方 TypeScript 与 Rust SDK，并产出可审计的机器可读证据报告。
+- **发版门禁级官方 TypeScript / Rust 互操作验证：** 每次发版前必须通过覆盖 **v1 与 v2 双协议版本**、共 **123 个测试用例**的真实进程互操作门禁，对标 [`upstream/lock.json`](upstream/lock.json) 中固定并持续跟踪的官方 TypeScript 与 Rust SDK，并产出可审计的机器可读证据报告。
 - **生产级有界并发与背压控制：** 对帧大小（`10 MiB`）、在途请求数（`1024`）、并发处理器（`32`）和有序通知队列（`1024` 条 / `32 MiB`）提供默认上限；支持无精度损失的字符串/数字请求 ID、`$/cancel_request` 以及 JSON-RPC `-32800` 取消语义。
 - **可靠的跨平台 `stdio` 子进程治理：** 直接启动可执行文件（绝不经过隐式 shell），持续排空子进程 `stderr` 防止管道阻塞，独立复制进程 `stdin`/`stdout` 句柄；提供幂等 `Close` 与优雅 `Shutdown(ctx)`，支持 Unix 进程组与 Windows kill-on-close Job Object 进程树回收（且无控制台弹窗）。
 
@@ -209,8 +209,8 @@ go run ./example/client -agent /path/to/acp-agent -- --acp
 <!-- upstream-pins:zh-CN:start -->
 | 追踪的上游组件 | 上游仓库 | 当前固定版本 (Pin) | 上游 Commit | 校验 / 锁定文件 |
 |---|---|---|---|---|
-| **ACP v1 稳定 Schema**（线协议 `1`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.38.0` | `2326d480` | [`schema/lock.json`](schema/lock.json)（`schema.json` SHA256 `20733502...`） |
-| **ACP v2 草案 Schema**（`experimental/v2`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.7` | `2326d480` | [`schema/v2/lock.json`](schema/v2/lock.json)（`schema.json` SHA256 `6c644be6...`） |
+| **ACP v1 稳定 Schema**（线协议 `1`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.39.0` | `0514d64f` | [`schema/lock.json`](schema/lock.json)（`schema.json` SHA256 `db91ef5f...`） |
+| **ACP v2 草案 Schema**（`experimental/v2`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.8` | `0514d64f` | [`schema/v2/lock.json`](schema/v2/lock.json)（`schema.json` SHA256 `04366167...`） |
 | **官方 TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.15.0`（`@agentclientprotocol/sdk`） | `757d4abe` | [`interop/versions.json`](interop/versions.json) |
 | **官方 Rust SDK** | [`agentclientprotocol/rust-sdk`](https://github.com/agentclientprotocol/rust-sdk) | `v5.9.0`（`agent-client-protocol`，Rust `1.88.0`） | `ba6ead7e` | [`interop/versions.json`](interop/versions.json) |
 <!-- upstream-pins:zh-CN:end -->
@@ -231,6 +231,13 @@ go run ./example/client -agent /path/to/acp-agent -- --acp
 | `transport/stdio` | **稳定 NDJSON 传输层。** 直接进程启动、`stderr` 排空、独立描述符复制与跨平台进程树生命周期控制。 |
 | `experimental/v2` | **不稳定草案 API。** 基于固定的 `schema-v2*` 快照生成，可能发生不兼容变更；请勿在稳定代码中导入。详见 [`docs/experimental-v2.md`](docs/experimental-v2.md)（英文）。 |
 
+Agent 可实现 `AgentSessionOptions` 并声明
+`agentCapabilities.sessionCapabilities.options: {}`。仅在声明后，客户端才可调用
+`SessionOptions`，或在新建、加载和恢复会话时传入初始 `ConfigOptions`。省略或
+`null` 表示不支持。查询只返回快照，不能改变会话状态或发送更新。Agent 应按顺序
+应用初始值，忽略未知或不支持的选项并返回实际设置。重复 ID 会被拒绝。
+新增字段的请求和能力结构体建议使用带字段名的 Go 字面量。
+
 稳定版 Agent 可实现 `AgentSessionTitle`，并声明
 `agentCapabilities.sessionCapabilities.title: {}` 以启用 `SetSessionTitle`。
 客户端展示 Agent 返回的已存储标题。省略或设为 `null` 表示无法改名，会话列表和更新仍可携带标题。
@@ -249,10 +256,11 @@ SDK 专注于协议与传输层；模型运行时、持久化存储、权限审�
 | 布尔与字符串 ID 配置项写入 | `v1` | 四向 | 4 |
 | 认证状态查询与通知 | `v1` 与 `v2` | 每个协议版本四向 | 8 |
 | 会话标题能力声明、改名和列表读回 | `v1` 与 `v2` | 每个协议版本四向 | 8 |
+| 会话选项查询和初始配置（官方 SDK 实验入口） | `v1` 与 `v2` | 每个协议版本四向 | 8 |
 | 草案 `v2` 契约套件（`SystemPrompt`、省略/null 能力、完整生命周期/鉴权/配置/反向调用/状态与取消、Prompt 响应后的用户消息更新、版本协商、内容校验拒绝） | `v2` | 四向 × 10 用例 | 40 |
 | 非法信封与未支持方法接收端探测 | `v2` | Go、TypeScript 与 Rust Agent × 7 探测 | 21 |
 | 可选 MCP-over-ACP 归属、准入与转发前取消探测 | `v1` 与 `v2` unstable | 每协议版本 2 个 SDK Provider + TS 桥接 | 6 |
-| **合计** | | | **115** |
+| **合计** | | | **123** |
 
 在本地运行完整互操作测试（需安装 **Node.js 24** 及 [`interop/peers/rust/rust-toolchain.toml`](interop/peers/rust/rust-toolchain.toml) 指定的 Rust 工具链）：
 

@@ -230,6 +230,29 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 			return nil, toReqErr(err)
 		}
 		return resp, nil
+	case AgentMethodSessionOptions:
+		if requestErr := requireInboundKind(ctx, InboundRequest, method); requestErr != nil {
+			return nil, requestErr
+		}
+		if len(bytes.TrimSpace(params)) == 0 || bytes.Equal(bytes.TrimSpace(params), []byte("null")) {
+			params = json.RawMessage("{}")
+		}
+		var p SessionOptionsRequest
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		if err := p.Validate(); err != nil {
+			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		optionsProvider, ok := a.agent.(AgentSessionOptions)
+		if !ok {
+			return nil, NewMethodNotFound(method)
+		}
+		resp, err := optionsProvider.SessionOptions(ctx, p)
+		if err != nil {
+			return nil, toReqErr(err)
+		}
+		return resp, nil
 	case AgentMethodSessionPrompt:
 		if requestErr := requireInboundKind(ctx, InboundRequest, method); requestErr != nil {
 			return nil, requestErr
