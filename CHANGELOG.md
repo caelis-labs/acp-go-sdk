@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.13.1](https://github.com/caelis-labs/acp-go-sdk/compare/v1.13.0...v1.13.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **stdio:** wait for exiting Darwin process group members after leader reap ([#77](https://github.com/caelis-labs/acp-go-sdk/issues/77)) ([327447c](https://github.com/caelis-labs/acp-go-sdk/commit/327447ca211e645fad78731300203464c202e41e))
+
 ## [1.13.0](https://github.com/caelis-labs/acp-go-sdk/compare/v1.12.1...v1.13.0) (2026-12-17)
 
 
