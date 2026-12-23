@@ -150,7 +150,8 @@ func TestProcessShutdownTerminatesOwnedProcessTree(t *testing.T) {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	shutdownErr := process.Shutdown(shutdownCtx)
-	if !errors.Is(shutdownErr, context.DeadlineExceeded) {
+	assertProcessesExited()
+	if !errors.Is(shutdownErr, context.DeadlineExceeded) || errors.Is(shutdownErr, os.ErrPermission) {
 		t.Fatalf("Shutdown = %v, want deadline exceeded after forced cleanup", shutdownErr)
 	}
 	repeatErr := process.Shutdown(context.Background())
@@ -160,7 +161,6 @@ func TestProcessShutdownTerminatesOwnedProcessTree(t *testing.T) {
 	if !process.waitComplete() {
 		t.Fatal("forced Shutdown returned before the internal waiter completed")
 	}
-	assertProcessesExited()
 }
 
 func TestStartContextCancellationTerminatesOwnedProcessTree(t *testing.T) {
@@ -185,10 +185,12 @@ func TestStartContextCancellationTerminatesOwnedProcessTree(t *testing.T) {
 
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelWait()
-	if err := process.Wait(waitCtx); err == nil {
-		t.Fatal("Wait after start-context cancellation succeeded, want forced exit error")
-	}
+	waitErr := process.Wait(waitCtx)
 	assertProcessesExited()
+	var exitErr *exec.ExitError
+	if !errors.As(waitErr, &exitErr) || errors.Is(waitErr, os.ErrPermission) {
+		t.Fatalf("Wait after start-context cancellation = %v, want forced exit without permission failure", waitErr)
+	}
 }
 
 func TestConcurrentProcessCloseShutdownAndWait(t *testing.T) {
