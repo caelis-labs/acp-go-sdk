@@ -209,10 +209,10 @@ go run ./example/client -agent /path/to/acp-agent -- --acp
 <!-- upstream-pins:zh-CN:start -->
 | 追踪的上游组件 | 上游仓库 | 当前固定版本 (Pin) | 上游 Commit | 校验 / 锁定文件 |
 |---|---|---|---|---|
-| **ACP v1 稳定 Schema**（线协议 `1`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.39.0` | `0514d64f` | [`schema/lock.json`](schema/lock.json)（`schema.json` SHA256 `db91ef5f...`） |
-| **ACP v2 草案 Schema**（`experimental/v2`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.8` | `0514d64f` | [`schema/v2/lock.json`](schema/v2/lock.json)（`schema.json` SHA256 `04366167...`） |
-| **官方 TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.15.0`（`@agentclientprotocol/sdk`） | `757d4abe` | [`interop/versions.json`](interop/versions.json) |
-| **官方 Rust SDK** | [`agentclientprotocol/rust-sdk`](https://github.com/agentclientprotocol/rust-sdk) | `v5.9.0`（`agent-client-protocol`，Rust `1.88.0`） | `ba6ead7e` | [`interop/versions.json`](interop/versions.json) |
+| **ACP v1 稳定 Schema**（线协议 `1`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.39.1` | `5ae7a2a5` | [`schema/lock.json`](schema/lock.json)（`schema.json` SHA256 `4bf14eef...`） |
+| **ACP v2 草案 Schema**（`experimental/v2`） | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.9` | `5ae7a2a5` | [`schema/v2/lock.json`](schema/v2/lock.json)（`schema.json` SHA256 `3a38d92b...`） |
+| **官方 TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.16.0`（`@agentclientprotocol/sdk`） | `8eb76ba2` | [`interop/versions.json`](interop/versions.json) |
+| **官方 Rust SDK** | [`agentclientprotocol/rust-sdk`](https://github.com/agentclientprotocol/rust-sdk) | `v5.10.0`（`agent-client-protocol`，Rust `1.88.0`） | `151bff6f` | [`interop/versions.json`](interop/versions.json) |
 <!-- upstream-pins:zh-CN:end -->
 
 ### 上游漂移自动巡检与跟进策略
