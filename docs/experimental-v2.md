@@ -11,9 +11,9 @@ Draft ACP v2 types and helpers live in the isolated `github.com/caelis-labs/acp-
 | Identity | Pinned value |
 |---|---|
 | Upstream repository | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) |
-| Schema tag | `schema-v2.0.0-beta.8` |
-| Upstream commit | `0514d64fa228df0b9def0446829d49046fc2e0f4` |
-| `schema/v2/schema.json` SHA256 | `04366167ae1f978fdc30fb171eddbdb450e85f8d2602871c6b766a74defc124b` |
+| Schema tag | `schema-v2.0.0-beta.9` |
+| Upstream commit | `5ae7a2a51d74f0856c2d4264db21bd23ef3c93fd` |
+| `schema/v2/schema.json` SHA256 | `3a38d92bc788cf07a8882e2880b5a720ebc836c17c2cb48eea001a6448a7b750` |
 <!-- upstream-pins:v2:end -->
 
 - Draft v2 tracks tagged `schema-v2*` snapshots recorded in [`schema/v2/lock.json`](../schema/v2/lock.json) and [`upstream/lock.json`](../upstream/lock.json), never unpinned commits on upstream `main`.

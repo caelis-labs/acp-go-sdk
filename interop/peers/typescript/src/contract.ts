@@ -2,8 +2,6 @@
 // Dynamic JSON here is test fixture data, never an alternative RPC transport.
 import * as v1 from "@agentclientprotocol/sdk";
 import * as v2 from "@agentclientprotocol/sdk/experimental/v2";
-import * as optionsV1 from "@agentclientprotocol/sdk/unstable";
-import * as optionsV2 from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
@@ -15,10 +13,7 @@ for (let i = 2; i < process.argv.length; i += 2)
   opts.set(process.argv[i]!, process.argv[i + 1]!);
 const version = Number(opts.get("--version"));
 const profile = opts.get("--profile")!;
-// Only the options fixtures need the opt-in bindings in SDK 2.15.0.
-const sdk: J = profile === "session-options"
-  ? (version === 2 ? optionsV2 : optionsV1)
-  : (version === 2 ? v2 : v1);
+const sdk: J = version === 2 ? v2 : v1;
 const vectors = JSON.parse(await readFile(opts.get("--updates")!, "utf8"));
 const reverse = JSON.parse(
   await readFile(join(dirname(opts.get("--updates")!), "reverse.json"), "utf8"),

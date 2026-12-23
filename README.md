@@ -205,10 +205,10 @@ Official ACP JSON Schema releases are the sole wire source of truth. Every pinne
 <!-- upstream-pins:en:start -->
 | Tracked upstream artifact | Repository | Pinned tag / version | Upstream commit | Verification / lock file |
 |---|---|---|---|---|
-| **Stable ACP v1 Schema** (wire `1`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.39.0` | `0514d64f` | [`schema/lock.json`](schema/lock.json) (`schema.json` SHA256 `db91ef5f...`) |
-| **Draft ACP v2 Schema** (`experimental/v2`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.8` | `0514d64f` | [`schema/v2/lock.json`](schema/v2/lock.json) (`schema.json` SHA256 `04366167...`) |
-| **Official TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.15.0` (`@agentclientprotocol/sdk`) | `757d4abe` | [`interop/versions.json`](interop/versions.json) |
-| **Official Rust SDK** | [`agentclientprotocol/rust-sdk`](https://github.com/agentclientprotocol/rust-sdk) | `v5.9.0` (`agent-client-protocol`, Rust `1.88.0`) | `ba6ead7e` | [`interop/versions.json`](interop/versions.json) |
+| **Stable ACP v1 Schema** (wire `1`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.39.1` | `5ae7a2a5` | [`schema/lock.json`](schema/lock.json) (`schema.json` SHA256 `4bf14eef...`) |
+| **Draft ACP v2 Schema** (`experimental/v2`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.9` | `5ae7a2a5` | [`schema/v2/lock.json`](schema/v2/lock.json) (`schema.json` SHA256 `3a38d92b...`) |
+| **Official TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.16.0` (`@agentclientprotocol/sdk`) | `8eb76ba2` | [`interop/versions.json`](interop/versions.json) |
+| **Official Rust SDK** | [`agentclientprotocol/rust-sdk`](https://github.com/agentclientprotocol/rust-sdk) | `v5.10.0` (`agent-client-protocol`, Rust `1.88.0`) | `151bff6f` | [`interop/versions.json`](interop/versions.json) |
 <!-- upstream-pins:en:end -->
 
 ### Automated upstream drift tracking & alignment SLA

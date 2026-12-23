@@ -48,10 +48,8 @@ connection-wide snapshot notification, display account and metadata. The v1
 case signs in with `authenticate`. The v2 case uses `auth/login`.
 
 The session options cases query a snapshot, reject missing cwd, confirm the list
-stays empty and send initial configuration on creation. TypeScript 2.15.0
-uses the official `/unstable` and `/experimental/v2/unstable` bindings for
-these cases. Rust 5.9.0 requires `unstable_session_options`. These peer flags
-do not change the schema inputs used by the Go generator.
+stays empty and send initial configuration on creation. TypeScript 2.16.0 and
+Rust 5.10.0 expose session options directly in each protocol version.
 
 The session title cases check capability advertisement, rename after close,
 normalization, metadata, and list readback after rejected writes. Missing, null
@@ -85,8 +83,8 @@ notifications after a prompt response so both legal response/update orderings
 are exercised. The extensions `_interop/inspect` and `_interop/flush` exist only
 in these test agents and never enter generated ACP objects or the stable API.
 
-TypeScript 2.15.0 uses its default v1 entrypoint and, separately,
-`@agentclientprotocol/sdk/experimental/v2`. Rust 5.9.0 explicitly uses `.v1()`
+TypeScript 2.16.0 uses its default v1 entrypoint and, separately,
+`@agentclientprotocol/sdk/experimental/v2`. Rust 5.10.0 explicitly uses `.v1()`
 and `.v2()`, with `unstable_protocol_v2` and `unstable_mcp_over_acp` enabled in
 the peer dependency. The core tests keep their existing capabilities. SDK package
 majors do not choose the ACP wire major. Go contract peers use the bounded
