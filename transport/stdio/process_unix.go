@@ -44,13 +44,11 @@ func (t *unixProcessTree) terminate() error {
 					return
 				}
 				if errors.Is(err, syscall.EPERM) {
-					// Darwin may report EPERM while the killed direct child is
-					// waiting to be reaped. Recheck after the one Cmd.Wait owner
-					// has observed its exit; a remaining EPERM then represents a
-					// real descendant permission failure.
+					// Let the sole Cmd.Wait owner reap the direct child
+					// before classifying a group permission error.
 					<-t.processDone
-					err = syscall.Kill(-t.pid, 0)
-					if errors.Is(err, syscall.ESRCH) {
+					err = recheckProcessGroup(t.pid)
+					if err == syscall.ESRCH {
 						return
 					}
 				}
