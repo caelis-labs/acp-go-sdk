@@ -8,8 +8,8 @@
   },
   "typescriptSdk": {
     "repository": "https://github.com/agentclientprotocol/typescript-sdk",
-    "tag": "v2.16.0",
-    "commit": "8eb76ba207bc2c0b2a18acaa5fb5f00d1f512790"
+    "tag": "v2.16.1",
+    "commit": "4a422ff6d0c37c32529f07176755c00d44fe23cc"
   },
   "rustSdk": {
     "repository": "https://github.com/agentclientprotocol/rust-sdk",

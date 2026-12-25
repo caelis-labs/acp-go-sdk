@@ -2,10 +2,10 @@
   "typescript": {
     "package": "@agentclientprotocol/sdk",
     "repository": "https://github.com/agentclientprotocol/typescript-sdk",
-    "version": "2.16.0",
-    "tag": "v2.16.0",
-    "commit": "8eb76ba207bc2c0b2a18acaa5fb5f00d1f512790",
-    "integrity": "sha512-5OZ8Q5YBQDMjaPyn1K6L1VjnJpPMG8x3szl1a66mKMY3a70mKdyOGoyrwZO3pguxkuM6rvIhRuX+Qr91/lF+gA=="
+    "version": "2.16.1",
+    "tag": "v2.16.1",
+    "commit": "4a422ff6d0c37c32529f07176755c00d44fe23cc",
+    "integrity": "sha512-3+rJtBJ5DIKW6pqMV1Ny1rLi3SNlnOrvOZleS5TzFHpj/kvzqhrqIjW6duuroxxy0Wluiykw6uOM487Qda78QA=="
   },
   "rust": {
     "package": "agent-client-protocol",
