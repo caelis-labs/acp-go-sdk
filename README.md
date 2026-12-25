@@ -207,7 +207,7 @@ Official ACP JSON Schema releases are the sole wire source of truth. Every pinne
 |---|---|---|---|---|
 | **Stable ACP v1 Schema** (wire `1`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v1.39.1` | `5ae7a2a5` | [`schema/lock.json`](schema/lock.json) (`schema.json` SHA256 `4bf14eef...`) |
 | **Draft ACP v2 Schema** (`experimental/v2`) | [`agentclientprotocol/agent-client-protocol`](https://github.com/agentclientprotocol/agent-client-protocol) | `schema-v2.0.0-beta.9` | `5ae7a2a5` | [`schema/v2/lock.json`](schema/v2/lock.json) (`schema.json` SHA256 `3a38d92b...`) |
-| **Official TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.16.0` (`@agentclientprotocol/sdk`) | `8eb76ba2` | [`interop/versions.json`](interop/versions.json) |
+| **Official TypeScript SDK** | [`agentclientprotocol/typescript-sdk`](https://github.com/agentclientprotocol/typescript-sdk) | `v2.16.1` (`@agentclientprotocol/sdk`) | `4a422ff6` | [`interop/versions.json`](interop/versions.json) |
 | **Official Rust SDK** | [`agentclientprotocol/rust-sdk`](https://github.com/agentclientprotocol/rust-sdk) | `v5.10.0` (`agent-client-protocol`, Rust `1.88.0`) | `151bff6f` | [`interop/versions.json`](interop/versions.json) |
 <!-- upstream-pins:en:end -->
 
